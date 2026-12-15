@@ -1,4 +1,4 @@
-// Unit tests for the gemini-assistant edge function.
+// Unit tests for the ai-assistant edge function.
 // Run: deno test -A supabase/functions/_tests/
 // The Groq/Supabase network is stubbed via globalThis.fetch — no real calls are made.
 
@@ -11,7 +11,8 @@ Deno.env.set("SUPABASE_URL", "https://stub.supabase.co");
 Deno.env.set("SUPABASE_ANON_KEY", "stub-anon-key");
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "stub-service-key");
 
-const { handler, stripThink, shouldSearch } = await import("../gemini-assistant/index.ts");
+const { handler, stripThink, shouldSearch, sanitizeOverrides, applyOverrides } =
+  await import("../ai-assistant/index.ts");
 
 const groqCalls: string[] = [];
 const groqBodies: Record<string, unknown>[] = [];
@@ -74,7 +75,7 @@ function restoreFetch() {
 function aiRequest(personaId: string | undefined, token: string): Request {
   const payload: Record<string, unknown> = { messages: [{ role: "user", text: "Привет" }] };
   if (personaId !== undefined) payload.persona_id = personaId;
-  return new Request("https://project.functions.supabase.co/gemini-assistant", {
+  return new Request("https://project.functions.supabase.co/ai-assistant", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(payload)
@@ -111,7 +112,7 @@ Deno.test("valid ventaxis persona returns the Groq reply with the persona echoed
 Deno.test("requests without a Bearer token are rejected as unauthorized", async () => {
   installFetchStub();
   try {
-    const req = new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const req = new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ persona_id: "ventaxis", messages: [{ role: "user", text: "hi" }] })
@@ -129,7 +130,7 @@ Deno.test("requests without a Bearer token are rejected as unauthorized", async 
 Deno.test("web search context is delivered as delimited untrusted user message, never a system role", async () => {
   installFetchStub({ groqBody: { choices: [{ message: { content: "Ответ с вебом!" } }], model: "stub-model" } });
   try {
-    const req = new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const req = new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer tok-web" },
       body: JSON.stringify({
@@ -160,7 +161,7 @@ Deno.test("malformed Groq key (missing gsk_ prefix) is rejected with a loud conf
   const realKey = Deno.env.get("GROQ_API_KEY");
   Deno.env.set("GROQ_API_KEY", "4d925f3a00b47dd64fef"); // 64-hex style misconfiguration
   try {
-    const res = await handler(new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const res = await handler(new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer tok-bad-key" },
       body: JSON.stringify({ persona_id: "hexagon", messages: [{ role: "user", text: "hi" }] })
@@ -179,7 +180,7 @@ Deno.test("malformed Groq key (missing gsk_ prefix) is rejected with a loud conf
 Deno.test("missing persona_id falls back to the documented default (hexagon) for old clients", async () => {
   installFetchStub({ groqBody: { choices: [{ message: { content: "Ответ по умолчанию" } }], model: "qwen/qwen3.8-27b" } });
   try {
-    const req = new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const req = new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer tok-no-persona" },
       body: JSON.stringify({ messages: [{ role: "user", text: "hi" }] })
@@ -225,7 +226,7 @@ Deno.test("vision failure falls back to text-only answer instead of 502", async 
     }) as typeof fetch;
     try {
       const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-      const res = await handler(new Request("https://project.functions.supabase.co/gemini-assistant", {
+      const res = await handler(new Request("https://project.functions.supabase.co/ai-assistant", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer tok-vision" },
         body: JSON.stringify({ persona_id: "hexagon", messages: [{ role: "user", text: "что на картинке", image: PNG, mime_type: "image/png" }] })
@@ -257,7 +258,7 @@ Deno.test("vision failure falls back to text-only answer instead of 502", async 
 Deno.test("error responses carry meta (region, model_attempted) for diagnostics", async () => {
   installFetchStub();
   try {
-    const req = new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const req = new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer tok-meta" },
       body: JSON.stringify({ persona_id: "hexgarbage", messages: [{ role: "user", text: "hi" }] })
@@ -322,7 +323,7 @@ Deno.test("tavily search runs at advanced depth with 5 results", async () => {
       }
       return Promise.resolve(new Response("stub", { status: 500 }));
     }) as typeof fetch;
-    const req = new Request("https://project.functions.supabase.co/gemini-assistant", {
+    const req = new Request("https://project.functions.supabase.co/ai-assistant", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer tok-tavily-depth" },
       body: JSON.stringify({
@@ -350,5 +351,52 @@ Deno.test("reasoning model output with <think> block is stripped before the user
     assertEquals(json.reply, "Коротко: да.", "raw reasoning must never leak into the chat");
   } finally {
     restoreFetch();
+  }
+});
+
+Deno.test("user AI settings are clamped server-side", () => {
+  assertEquals(sanitizeOverrides(undefined), {
+    temperature: null,
+    reasoningEffort: null,
+    extraInstructions: ""
+  });
+  assertEquals(sanitizeOverrides({ temperature: 9 }).temperature, 1.2, "temperature is capped");
+  assertEquals(sanitizeOverrides({ temperature: -3 }).temperature, null, "negative temperature is ignored");
+  assertEquals(sanitizeOverrides({ reasoning_effort: "max" }).reasoningEffort, null, "unknown level is ignored");
+  assertEquals(sanitizeOverrides({ reasoning_effort: "HIGH" }).reasoningEffort, "high");
+  const longPrompt = sanitizeOverrides({ extra_instructions: "x".repeat(5000) }).extraInstructions;
+  assertEquals(longPrompt.length, 700, "extra instructions are truncated, never unbounded");
+});
+
+Deno.test("reasoning level maps to values each model actually accepts", () => {
+  const gptOss = { model: "openai/gpt-oss-120b", temperature: 0.7, max_completion_tokens: 8192, top_p: 0.9, reasoning_effort: "high" };
+  const qwen = { model: "qwen/qwen3.8-27b", temperature: 0.5, max_completion_tokens: 2048, top_p: 0.95, reasoning_effort: "low" };
+  const medium = { temperature: null, reasoningEffort: "medium" as const, extraInstructions: "" };
+  assertEquals(applyOverrides(gptOss, medium).reasoning_effort, "medium", "gpt-oss supports medium");
+  assertEquals(applyOverrides(qwen, medium).reasoning_effort, "high", "qwen gets the nearest supported level");
+  assertEquals(applyOverrides(gptOss, { ...medium, temperature: 1.1 }).temperature, 1.1);
+  assertEquals(applyOverrides(gptOss, medium).max_completion_tokens, 8192, "token limits are never user-controlled");
+});
+
+Deno.test("each persona ships its own system prompt to the model", async () => {
+  const cases: Array<[string, string]> = [
+    ["ventaxis", "Ventaxis AI"],
+    ["hexagon", "Hexagon AI"]
+  ];
+  for (const [persona, marker] of cases) {
+    installFetchStub({ groqBody: { choices: [{ message: { content: "ok" } }], model: "stub-model" } });
+    try {
+      const res = await handler(aiRequest(persona, `tok-prompt-${persona}`));
+      assertEquals(res.status, 200);
+      const messages = groqBodies[0].messages as { role: string; content: unknown }[];
+      const system = messages.find((m) => m.role === "system");
+      assertEquals(
+        String(system?.content).includes(marker),
+        true,
+        `${persona} persona prompt must name ${marker}`
+      );
+    } finally {
+      restoreFetch();
+    }
   }
 });

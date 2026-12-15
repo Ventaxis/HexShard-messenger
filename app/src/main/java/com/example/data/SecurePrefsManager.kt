@@ -478,6 +478,33 @@ object SecurePrefsManager {
         getPrefs(context).edit().putString("ai_persona_${accountId}", personaId).apply()
     }
 
+    /**
+     * Per-account AI tuning. -1f means "keep the persona default"; the server clamps
+     * anything out of range, so a corrupted value can never break requests.
+     */
+    fun getAiTemperature(context: Context, accountId: String): Float =
+        getPrefs(context).getFloat("ai_temperature_${accountId}", -1f)
+
+    fun setAiTemperature(context: Context, accountId: String, value: Float) {
+        getPrefs(context).edit().putFloat("ai_temperature_${accountId}", value).apply()
+    }
+
+    /** "auto" | "low" | "medium" | "high" */
+    fun getAiReasoningEffort(context: Context, accountId: String): String =
+        getPrefs(context).getString("ai_reasoning_${accountId}", "auto") ?: "auto"
+
+    fun setAiReasoningEffort(context: Context, accountId: String, value: String) {
+        getPrefs(context).edit().putString("ai_reasoning_${accountId}", value).apply()
+    }
+
+    /** Extra instructions appended to the persona prompt; never replaces it. */
+    fun getAiExtraPrompt(context: Context, accountId: String): String =
+        getPrefs(context).getString("ai_extra_prompt_${accountId}", "") ?: ""
+
+    fun setAiExtraPrompt(context: Context, accountId: String, value: String) {
+        getPrefs(context).edit().putString("ai_extra_prompt_${accountId}", value).apply()
+    }
+
     fun getConversationSyncCursor(context: Context, accountId: String, conversationId: String): Long {
         val cleanAcc = accountId.trim()
         val cleanConv = conversationId.trim()

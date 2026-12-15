@@ -151,12 +151,12 @@
       "title": "AI generation, transcript and quota consistency",
       "status": "VERIFIED",
       "files": [
-        "app/src/main/java/com/example/network/GeminiService.kt",
-        "supabase/functions/gemini-assistant/index.ts",
+        "app/src/main/java/com/example/network/AiAssistantService.kt",
+        "supabase/functions/ai-assistant/index.ts",
         "app/src/test/java/com/example/AiPipelineTest.kt"
       ],
       "tests": "AI conversation isolation and prompt outbox deduplication; AiPipelineTest",
-      "result": "Strict persona validation: unknown or missing persona_id is rejected with HTTP 400 UNKNOWN_PERSONA (no silent fallback to hexagon), system prompts, conversation type isolation, and resilient quota error localization",
+      "result": "Strict persona validation: an unknown persona_id is rejected with HTTP 400 UNKNOWN_PERSONA, while a missing persona_id falls back to the documented default (hexagon) for pre-persona-routing clients; system prompts, conversation type isolation, and resilient quota error localization",
       "limitation": ""
     },
     {

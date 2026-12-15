@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +26,7 @@ import java.io.File
 fun UpdateCenterDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isRu = LocalStrings.current == RussianStrings
     var checking by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<AppUpdate?>(null) }
@@ -36,7 +36,11 @@ fun UpdateCenterDialog(onDismiss: () -> Unit) {
     fun install(apk: File) {
         if (!context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(AppUpdateManager.unknownSourcesIntent(context))
-            status = "Разрешите установку из HexShard, затем вернитесь и нажмите «Установить»."
+            status = if (isRu) {
+                "Разрешите установку из HexShard, затем вернитесь и нажмите «Установить»."
+            } else {
+                "Allow installs from HexShard, then come back and tap Install."
+            }
             return
         }
         context.startActivity(AppUpdateManager.installIntent(context, apk))
@@ -47,17 +51,31 @@ fun UpdateCenterDialog(onDismiss: () -> Unit) {
         modifier = Modifier.testTag("update_center_dialog"),
         containerColor = HexDarkSurfaceElevated,
         icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = HexShardTeal) },
-        title = { Text("Обновления и исправления", color = HexTextPrimary) },
+        title = { Text(if (isRu) "Обновления и исправления" else "Updates & fixes", color = HexTextPrimary) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                Text("Текущая версия: ${BuildConfig.VERSION_NAME}", color = HexTextSecondary)
+                Text(
+                    if (isRu) "Текущая версия: ${BuildConfig.VERSION_NAME}" else "Current version: ${BuildConfig.VERSION_NAME}",
+                    color = HexTextSecondary
+                )
                 Spacer(Modifier.height(8.dp))
-                Text("Обновления загружаются только из официального GitHub-релиза. Контрольная сумма и подпись APK проверяются до установки.", color = HexTextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (isRu) {
+                        "Обновления загружаются только из официального GitHub-релиза. Контрольная сумма и подпись APK проверяются до установки."
+                    } else {
+                        "Updates come only from the official GitHub release. The APK checksum and signature are verified before install."
+                    },
+                    color = HexTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
                 update?.let {
                     Spacer(Modifier.height(18.dp))
                     Text("HexShard ${it.versionName}", color = HexTextPrimary, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    Text(it.notes.ifBlank { "Исправления ошибок и улучшение стабильности." }, color = HexTextSecondary)
+                    Text(
+                        it.notes.ifBlank { if (isRu) "Исправления ошибок и улучшение стабильности." else "Bug fixes and stability improvements." },
+                        color = HexTextSecondary
+                    )
                 }
                 status?.let {
                     Spacer(Modifier.height(12.dp))
@@ -76,33 +94,52 @@ fun UpdateCenterDialog(onDismiss: () -> Unit) {
                     if (available != null) {
                         scope.launch {
                             downloading = true
-                            status = "Загрузка и проверка APK…"
+                            status = if (isRu) "Загрузка и проверка APK…" else "Downloading and verifying the APK…"
                             AppUpdateManager.downloadAndVerify(context, available)
-                                .onSuccess { downloadedApk = it; status = "APK проверен. Android покажет подтверждение установки."; install(it) }
-                                .onFailure { status = "Ошибка: ${it.message ?: "не удалось загрузить обновление"}" }
+                                .onSuccess {
+                                    downloadedApk = it
+                                    status = if (isRu) {
+                                        "APK проверен. Android покажет подтверждение установки."
+                                    } else {
+                                        "APK verified. Android will ask you to confirm the install."
+                                    }
+                                    install(it)
+                                }
+                                .onFailure {
+                                    val reason = it.message ?: if (isRu) "не удалось загрузить обновление" else "download failed"
+                                    status = (if (isRu) "Ошибка: " else "Error: ") + reason
+                                }
                             downloading = false
                         }
                     } else {
                         scope.launch {
                             checking = true
-                            status = "Проверка официального релиза…"
+                            status = if (isRu) "Проверка официального релиза…" else "Checking the official release…"
                             AppUpdateManager.checkForUpdate()
-                                .onSuccess { update = it; status = if (it == null) "Установлена последняя версия." else null }
-                                .onFailure { status = "Ошибка: ${it.message ?: "не удалось проверить обновление"}" }
+                                .onSuccess {
+                                    update = it
+                                    status = if (it == null) {
+                                        if (isRu) "Установлена последняя версия." else "You are on the latest version."
+                                    } else null
+                                }
+                                .onFailure {
+                                    val reason = it.message ?: if (isRu) "не удалось проверить обновление" else "check failed"
+                                    status = (if (isRu) "Ошибка: " else "Error: ") + reason
+                                }
                             checking = false
                         }
                     }
                 }
             ) {
                 Text(when {
-                    downloading -> "Загрузка…"
-                    checking -> "Проверка…"
-                    downloadedApk != null -> "Установить"
-                    update != null -> "Скачать и установить"
-                    else -> "Проверить"
+                    downloading -> if (isRu) "Загрузка…" else "Downloading…"
+                    checking -> if (isRu) "Проверка…" else "Checking…"
+                    downloadedApk != null -> if (isRu) "Установить" else "Install"
+                    update != null -> if (isRu) "Скачать и установить" else "Download & install"
+                    else -> if (isRu) "Проверить" else "Check"
                 })
             }
         },
-        dismissButton = { TextButton(enabled = !downloading, onClick = onDismiss) { Text("Закрыть") } }
+        dismissButton = { TextButton(enabled = !downloading, onClick = onDismiss) { Text(if (isRu) "Закрыть" else "Close") } }
     )
 }

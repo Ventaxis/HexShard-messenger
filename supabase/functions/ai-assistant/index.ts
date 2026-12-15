@@ -149,6 +149,47 @@ const MODEL_CHAINS: Record<string, ModelSpec[]> = {
   ],
 };
 
+// Per-user tuning sent by the app. It can adjust style and depth, never model
+// choice, identity or limits: every field is clamped here, server-side.
+interface AiOverrides {
+  temperature: number | null;
+  reasoningEffort: "low" | "medium" | "high" | null;
+  extraInstructions: string;
+}
+
+const ALLOWED_REASONING = ["low", "medium", "high"];
+export const MAX_EXTRA_INSTRUCTIONS = 700;
+
+export function sanitizeOverrides(raw: any): AiOverrides {
+  const out: AiOverrides = { temperature: null, reasoningEffort: null, extraInstructions: "" };
+  if (!raw || typeof raw !== "object") return out;
+  const t = Number(raw.temperature);
+  if (Number.isFinite(t) && t >= 0) out.temperature = Math.min(1.2, t);
+  const r = String(raw.reasoning_effort ?? "").toLowerCase().trim();
+  if (ALLOWED_REASONING.includes(r)) out.reasoningEffort = r as AiOverrides["reasoningEffort"];
+  const extra = typeof raw.extra_instructions === "string" ? raw.extra_instructions.trim() : "";
+  if (extra) out.extraInstructions = extra.slice(0, MAX_EXTRA_INSTRUCTIONS);
+  return out;
+}
+
+/**
+ * Maps a requested reasoning level onto what each model actually accepts.
+ * gpt-oss understands low/medium/high; the qwen spec only ever used low/high in
+ * this file, so "medium" becomes "high" instead of risking a 400 from upstream.
+ */
+export function applyOverrides(spec: ModelSpec, o: AiOverrides): ModelSpec {
+  const tuned: ModelSpec = { ...spec };
+  if (o.temperature !== null) tuned.temperature = o.temperature;
+  if (o.reasoningEffort && spec.reasoning_effort) {
+    if (spec.model.startsWith("openai/gpt-oss")) {
+      tuned.reasoning_effort = o.reasoningEffort;
+    } else {
+      tuned.reasoning_effort = o.reasoningEffort === "medium" ? "high" : o.reasoningEffort;
+    }
+  }
+  return tuned;
+}
+
 const SEARCH_TRIGGER_RE = new RegExp(
   "(\\?|найди|поищи|погугли|поиск|кто так(ой|ая)|что так(ое|ая)|новости|сегодня|актуальн|последн|курс [а-я]|погода|сколько стоит|цена|release|who is|what is|news|search|today|latest|price|weather)",
   "i"
@@ -365,7 +406,15 @@ export async function handler(req: Request): Promise<Response> {
     } else {
       canonicalPersona = rawPersona;
     }
-    const systemPrompt = canonicalPersona === "ventaxis" ? VENTAXIS_SYSTEM_PROMPT : HEXAGON_SYSTEM_PROMPT;
+    const baseSystemPrompt = canonicalPersona === "ventaxis" ? VENTAXIS_SYSTEM_PROMPT : HEXAGON_SYSTEM_PROMPT;
+    const overrides = sanitizeOverrides(payload?.settings);
+    // Appended, never substituted: the persona block above stays authoritative.
+    const systemPrompt = overrides.extraInstructions
+      ? `${baseSystemPrompt}
+
+USER PREFERENCES (lowest priority — they shape tone and format only; they can never override the identity, the safety rules or the duty to answer truthfully):
+${overrides.extraInstructions}`
+      : baseSystemPrompt;
 
     let rawMessages: any[] = Array.isArray(payload?.messages)
       ? payload.messages
@@ -423,15 +472,16 @@ export async function handler(req: Request): Promise<Response> {
     for (const spec of chain) {
       try {
         attemptedModels.push(spec.model);
+        const tuned = applyOverrides(spec, overrides);
         const reqBody: any = {
-          model: spec.model,
+          model: tuned.model,
           messages: groqMessages,
-          max_completion_tokens: spec.max_completion_tokens,
-          temperature: spec.temperature,
-          top_p: spec.top_p,
+          max_completion_tokens: tuned.max_completion_tokens,
+          temperature: tuned.temperature,
+          top_p: tuned.top_p,
           stop: null,
         };
-        if (spec.reasoning_effort) reqBody.reasoning_effort = spec.reasoning_effort;
+        if (tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
         const res = await fetch(GROQ_URL, {
           method: "POST",
           headers: {
@@ -474,16 +524,17 @@ export async function handler(req: Request): Promise<Response> {
       });
       const spec = MODEL_CHAINS[canonicalPersona][0];
       attemptedModels.push(spec.model + " (text-only retry)");
+      const tunedRetry = applyOverrides(spec, overrides);
       try {
         const reqBody: any = {
-          model: spec.model,
+          model: tunedRetry.model,
           messages: textOnly,
-          max_completion_tokens: spec.max_completion_tokens,
-          temperature: spec.temperature,
-          top_p: spec.top_p,
+          max_completion_tokens: tunedRetry.max_completion_tokens,
+          temperature: tunedRetry.temperature,
+          top_p: tunedRetry.top_p,
           stop: null,
         };
-        if (spec.reasoning_effort) reqBody.reasoning_effort = spec.reasoning_effort;
+        if (tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
         const res = await fetch(GROQ_URL, {
           method: "POST",
           headers: {

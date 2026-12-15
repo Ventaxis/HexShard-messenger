@@ -1233,6 +1233,7 @@ fun ChatArea(
     var messageToDelete by remember { mutableStateOf<MessageEntity?>(null) }
     var messageToForward by remember { mutableStateOf<MessageEntity?>(null) }
     var showWallpaperMenu by remember { mutableStateOf(false) }
+    var showAiSettingsDialog by remember { mutableStateOf(false) }
 
     val bg = if (isDark) Color(0xFF0F0F0F) else Color(0xFFF9F9F9)
     val headBg = if (isDark) DarkBgSurface else LightBgSurface
@@ -1306,22 +1307,6 @@ fun ChatArea(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    // Scroll to bottom whenever messages or typing status changes
-    val itemCount = if (isTyping) messages.size else messages.size - 1
-    LaunchedEffect(messages.size, isTyping) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(if(itemCount > 0) itemCount else 0)
-        }
-    }
-
-    val isImeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(isImeVisible) {
-        if (isImeVisible && messages.isNotEmpty()) {
-            val targetIdx = (messages.size - 1).coerceAtLeast(0)
-            listState.animateScrollToItem(targetIdx)
-        }
-    }
-
     var isSearching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -1330,6 +1315,54 @@ fun ChatArea(
     } else {
         messages.filter { it.text.contains(searchQuery, ignoreCase = true) }
     }).filter { it.text.isNotBlank() || it.isAttachment || it.audioUrl != null }
+
+    // Lazy-list indices are NOT message indices: every calendar-day header occupies
+    // its own item. Scrolling to messages.size - 1 therefore landed short of the end,
+    // and with several day groups the list visibly jumped UP on each new message.
+    val groupedMessages = remember(filteredMessages, strings) {
+        filteredMessages.groupBy { timestamp ->
+            val cal = java.util.Calendar.getInstance()
+            val today = cal.get(java.util.Calendar.DAY_OF_YEAR)
+            cal.timeInMillis = timestamp
+            val msgDay = cal.get(java.util.Calendar.DAY_OF_YEAR)
+            when {
+                today == msgDay -> strings.today
+                today - msgDay == 1 -> strings.yesterday
+                else -> java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
+            }
+        }
+    }
+    val lazyItemCount = groupedMessages.size + filteredMessages.size + if (isTyping) 1 else 0
+    val lastLazyIndex = (lazyItemCount - 1).coerceAtLeast(0)
+
+    // Follow new messages only when the user is already reading at the bottom, so
+    // scrolling through history is never yanked away. Your own message always scrolls.
+    val userNearBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 3
+        }
+    }
+    val lastMessageIsMine = filteredMessages.lastOrNull()?.isMe == true
+
+    LaunchedEffect(lastLazyIndex, isTyping, lastMessageIsMine) {
+        if (lazyItemCount <= 0) return@LaunchedEffect
+        if (!userNearBottom && !lastMessageIsMine) return@LaunchedEffect
+        // Long jumps (chat opens with a full history) go instantly; short ones animate.
+        if (lastLazyIndex - listState.firstVisibleItemIndex > 12) {
+            listState.scrollToItem(lastLazyIndex)
+        } else {
+            listState.animateScrollToItem(lastLazyIndex)
+        }
+    }
+
+    val isImeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(isImeVisible) {
+        if (isImeVisible && lazyItemCount > 0) {
+            listState.animateScrollToItem(lastLazyIndex)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -1583,6 +1616,19 @@ fun ChatArea(
 
                         }
                     }
+
+                    // Tuning lives one tap away from the place it affects.
+                    IconButton(
+                        onClick = { showAiSettingsDialog = true },
+                        modifier = Modifier.testTag("ai_settings_btn")
+                    ) {
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = if (isRussian) "Настройки ИИ" else "AI settings",
+                            tint = txtSec,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1641,25 +1687,15 @@ fun ChatArea(
             } else {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    // MessageBubble owns the inter-message spacing (10dp for a new
+                    // sender group, 2dp inside it); the list only adds a hairline.
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("messages_scroll_container")
                 ) {
-                    val grouped = filteredMessages.groupBy { 
-                    val cal = java.util.Calendar.getInstance()
-                    val today = cal.get(java.util.Calendar.DAY_OF_YEAR)
-                    cal.timeInMillis = it.timestamp
-                    val msgDay = cal.get(java.util.Calendar.DAY_OF_YEAR)
-                    when {
-                        today == msgDay -> strings.today
-                        today - msgDay == 1 -> strings.yesterday
-                        else -> java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(java.util.Date(it.timestamp))
-                    }
-                }
-                
-                grouped.forEach { (dateStr, msgs) ->
+                    groupedMessages.forEach { (dateStr, msgs) ->
                     item {
                         var isVisible by remember { mutableStateOf(false) }
                         LaunchedEffect(dateStr) { isVisible = true }
@@ -1699,6 +1735,7 @@ fun ChatArea(
                             searchQuery = searchQuery,
                             isGroupedWithPrevious = isSameSenderAsPrev,
                             senderAva = chat.ava,
+                            wideBubbles = isAiChat,
                             onDownloadVoice = onDownloadVoice,
                             onDownloadMedia = onDownloadMedia,
                             onRetry = { onRetryMessage(msg.id, msg.chatId, msg.text) },
@@ -1914,6 +1951,13 @@ fun ChatArea(
         )
     }
 
+    if (showAiSettingsDialog) {
+        AiSettingsDialog(
+            isRussian = isRussian,
+            onDismiss = { showAiSettingsDialog = false }
+        )
+    }
+
     if (messageToForward != null) {
         AlertDialog(
             onDismissRequest = { messageToForward = null },
@@ -1983,6 +2027,9 @@ fun MessageBubble(
     searchQuery: String = "",
     isGroupedWithPrevious: Boolean = false,
     senderAva: String = "",
+    // AI answers carry code blocks and tables; 280dp squeezed them into a
+    // vertical sliver, so assistant chats get a wider bubble.
+    wideBubbles: Boolean = false,
     onDownloadVoice: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onDownloadMedia: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onRetry: () -> Unit = {},
@@ -2080,7 +2127,7 @@ fun MessageBubble(
             }
 
             Column(
-                modifier = Modifier.widthIn(max = 280.dp),
+                modifier = Modifier.widthIn(max = if (wideBubbles) 340.dp else 280.dp),
                 horizontalAlignment = if (message.isMe) Alignment.End else Alignment.Start
             ) {
                 Box {
@@ -2417,6 +2464,7 @@ fun LocationMessagePayload(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val locationData = remember(rawText) { com.example.util.LocationPayload.fromJson(rawText) }
+    val isRussianLocal = LocalStrings.current == RussianStrings
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -2435,7 +2483,11 @@ fun LocationMessagePayload(
                         context.startActivity(intent)
                     } catch (e: Exception) {
                         timber.log.Timber.w(e, "Cannot open map application for geo uri")
-                        android.widget.Toast.makeText(context, "No map application found", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            context,
+                            if (isRussianLocal) "Не найдено приложение карт" else "No map application found",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -2460,7 +2512,7 @@ fun LocationMessagePayload(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Shared Location",
+                    text = if (isRussianLocal) "Геолокация" else "Shared Location",
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = txtColor
@@ -2473,7 +2525,7 @@ fun LocationMessagePayload(
                     )
                 } else {
                     Text(
-                        text = "Invalid location data",
+                        text = if (isRussianLocal) "Некорректные данные геолокации" else "Invalid location data",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -2570,7 +2622,11 @@ fun InputBarLayout(
         if (granted) {
             triggerLocationFlow()
         } else {
-            android.widget.Toast.makeText(context, "Location permission required to share coordinates", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(
+                context,
+                if (strings == RussianStrings) "Для отправки геопозиции нужно разрешение на геолокацию" else "Location permission required to share coordinates",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -2671,7 +2727,7 @@ fun InputBarLayout(
                     modifier = Modifier.background(if (isDark) Color(0xFF1E1E1E) else Color.White)
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Photo or Video", color = txtMain) },
+                        text = { Text("${strings.photo} / ${strings.video}", color = txtMain) },
                         leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, tint = SpotifyGreen) },
                         onClick = {
                             showAttachmentMenu = false
@@ -2683,7 +2739,7 @@ fun InputBarLayout(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Share Location", color = txtMain) },
+                        text = { Text(strings.sharedLocation, color = txtMain) },
                         leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = SpotifyGreen) },
                         onClick = {
                             showAttachmentMenu = false
@@ -2713,7 +2769,7 @@ fun InputBarLayout(
                     .border(
                         width = 1.dp,
                         color = if (text.isNotBlank() || isRecording) SpotifyGreen.copy(alpha = 0.5f) else border,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(24.dp)
                     )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart
@@ -3193,6 +3249,7 @@ fun JumpingTypingIndicator(color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 fun TypingBubble(isDark: Boolean, name: String) {
+    val strings = LocalStrings.current
     val bubbleColor = if (isDark) DarkBubbleOther else LightBubbleOther
     
     val bubbleShape = RoundedCornerShape(
@@ -3210,7 +3267,7 @@ fun TypingBubble(isDark: Boolean, name: String) {
     ) {
         Column {
             Text(
-                "$name is typing...",
+                "$name ${strings.typing}",
                 color = if (isDark) DarkTxtSec else LightTxtSec,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)
@@ -3410,7 +3467,7 @@ fun MediaPayload(
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit
                 )
                 Text(
-                    text = if (saveStatus != null) saveStatus!! else if (isDark) "Тапни, чтобы закрыть" else "Tap to close",
+                    text = saveStatus ?: if (LocalStrings.current == RussianStrings) "Тапни, чтобы закрыть" else "Tap to close",
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     modifier = Modifier

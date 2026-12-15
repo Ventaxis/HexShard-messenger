@@ -95,6 +95,7 @@ fun SettingsScreen(
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
+    var showAiSettings by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showTelegramDialog by remember { mutableStateOf(false) }
@@ -107,6 +108,7 @@ fun SettingsScreen(
     var showClaimHexShardDialog by remember { mutableStateOf(false) }
     var showChangeNumberConfirm by remember { mutableStateOf(false) }
     val devIsRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
+    val isRu = currentLang == AppLanguage.RUSSIAN
     var devTapStamps by remember { mutableStateOf(listOf<Long>()) }
     var showDevPhraseDialog by rememberSaveable { mutableStateOf(false) }
     var devPhraseInput by rememberSaveable { mutableStateOf("") }
@@ -317,7 +319,7 @@ fun SettingsScreen(
                             if (digits.length <= 6) tgCodeInput = digits
                         },
                         label = { Text(strings.telegramCodePlaceholder) },
-                        placeholder = { Text("6-digit code") },
+                        placeholder = { Text(if (isRu) "6-значный код" else "6-digit code") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -522,13 +524,14 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Cryptography & Vault",
+                        text = if (isRu) "Криптография и хранилище" else "Cryptography & Vault",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "• Peer Protocol: ECDH secp256r1 Key Agreement\n• Content Cipher: AES-256-GCM Authenticated\n• Key Derivation: Deterministic per-session key derivation\n• Local Database: SQLCipher 256-bit AES vault",
+                        text = if (isRu) "• Протокол: ECDH secp256r1\n• Шифр контента: AES-256-GCM\n• Вывод ключей: детерминированный на сессию\n• Локальная БД: SQLCipher 256-бит AES"
+                        else "• Peer Protocol: ECDH secp256r1 Key Agreement\n• Content Cipher: AES-256-GCM Authenticated\n• Key Derivation: Deterministic per-session key derivation\n• Local Database: SQLCipher 256-bit AES vault",
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -537,13 +540,14 @@ fun SettingsScreen(
                     HorizontalDivider()
 
                     Text(
-                        text = "Cloud E2EE Key Vault (Recovery Passphrase)",
+                        text = if (isRu) "Облачное хранилище ключей (парольная фраза)" else "Cloud E2EE Key Vault (Recovery Passphrase)",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Zero-Knowledge cloud envelope protected by your secret passphrase (PBKDF2 100k rounds + AES-256-GCM). Allows restoring chat encryption keys and history after device reset.",
+                        text = if (isRu) "Зашифрованный конверт ключей в облаке (PBKDF2 100k раундов + AES-256-GCM). Позволяет восстановить ключи шифрования и историю после сброса устройства."
+                        else "Zero-Knowledge cloud envelope protected by your secret passphrase (PBKDF2 100k rounds + AES-256-GCM). Allows restoring chat encryption keys and history after device reset.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -551,8 +555,8 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = backupPassphrase,
                         onValueChange = { backupPassphrase = it },
-                        label = { Text("Recovery Passphrase") },
-                        placeholder = { Text("Enter secret recovery passphrase") },
+                        label = { Text(if (isRu) "Парольная фраза" else "Recovery Passphrase") },
+                        placeholder = { Text(if (isRu) "Введите секретную парольную фразу" else "Enter secret recovery passphrase") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -572,7 +576,7 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 if (backupPassphrase.isBlank()) {
-                                    backupStatusMessage = "Passphrase cannot be empty"
+                                    backupStatusMessage = if (isRu) "Парольная фраза не может быть пустой" else "Passphrase cannot be empty"
                                     return@Button
                                 }
                                 isBackupLoading = true
@@ -584,12 +588,12 @@ fun SettingsScreen(
                                             passphrase = backupPassphrase.toCharArray()
                                         )
                                         backupStatusMessage = if (res.isSuccess) {
-                                            "Cloud key envelope encrypted and saved to Supabase!"
+                                            if (isRu) "Конверт ключей зашифрован и сохранён в облаке!" else "Cloud key envelope encrypted and saved to Supabase!"
                                         } else {
-                                            "Backup failed: ${res.exceptionOrNull()?.message}"
+                                            if (isRu) "Не удалось создать копию: ${res.exceptionOrNull()?.message}" else "Backup failed: ${res.exceptionOrNull()?.message}"
                                         }
                                     } catch (e: Exception) {
-                                        backupStatusMessage = "Backup error: ${e.message}"
+                                        backupStatusMessage = if (isRu) "Ошибка копирования: ${e.message}" else "Backup error: ${e.message}"
                                     } finally {
                                         isBackupLoading = false
                                     }
@@ -598,13 +602,13 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             enabled = !isBackupLoading && backupPassphrase.isNotBlank()
                         ) {
-                            Text("Save Keys", fontSize = 12.sp)
+                            Text(if (isRu) "Сохранить ключи" else "Save Keys", fontSize = 12.sp)
                         }
 
                         OutlinedButton(
                             onClick = {
                                 if (backupPassphrase.isBlank()) {
-                                    backupStatusMessage = "Passphrase cannot be empty"
+                                    backupStatusMessage = if (isRu) "Парольная фраза не может быть пустой" else "Passphrase cannot be empty"
                                     return@OutlinedButton
                                 }
                                 isBackupLoading = true
@@ -616,15 +620,15 @@ fun SettingsScreen(
                                             passphrase = backupPassphrase.toCharArray()
                                         )
                                         if (res.isSuccess) {
-                                            backupStatusMessage = "Keys restored successfully! Triggering sync..."
+                                            backupStatusMessage = if (isRu) "Ключи восстановлены! Запускаю синхронизацию..." else "Keys restored successfully! Triggering sync..."
                                             val db = com.example.data.database.AppDatabase.getDatabase(context)
                                             val repo = com.example.data.database.ChatRepository(db.chatDao(), context)
                                             repo.syncManager.triggerCatchUpSync()
                                         } else {
-                                            backupStatusMessage = "Restore failed: ${res.exceptionOrNull()?.message}"
+                                            backupStatusMessage = if (isRu) "Не удалось восстановить: ${res.exceptionOrNull()?.message}" else "Restore failed: ${res.exceptionOrNull()?.message}"
                                         }
                                     } catch (e: Exception) {
-                                        backupStatusMessage = "Restore error: ${e.message}"
+                                        backupStatusMessage = if (isRu) "Ошибка восстановления: ${e.message}" else "Restore error: ${e.message}"
                                     } finally {
                                         isBackupLoading = false
                                     }
@@ -633,14 +637,14 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             enabled = !isBackupLoading && backupPassphrase.isNotBlank()
                         ) {
-                            Text("Restore Keys", fontSize = 12.sp)
+                            Text(if (isRu) "Восстановить ключи" else "Restore Keys", fontSize = 12.sp)
                         }
                     }
 
                     HorizontalDivider()
 
                     Text(
-                        text = "Local File Archive (.hexbak)",
+                        text = if (isRu) "Локальный архив (.hexbak)" else "Local File Archive (.hexbak)",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
@@ -653,7 +657,7 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 if (backupPassphrase.isBlank()) {
-                                    backupStatusMessage = "Passphrase cannot be empty"
+                                    backupStatusMessage = if (isRu) "Парольная фраза не может быть пустой" else "Passphrase cannot be empty"
                                     return@Button
                                 }
                                 isBackupLoading = true
@@ -667,12 +671,12 @@ fun SettingsScreen(
                                             passphrase = backupPassphrase.toCharArray()
                                         )
                                         backupStatusMessage = if (res.success) {
-                                            "Exported ${res.messageCount} messages to ${res.filePath?.substringAfterLast('/')}"
+                                            if (isRu) "Экспортировано ${res.messageCount} сообщений в ${res.filePath?.substringAfterLast('/')}" else "Exported ${res.messageCount} messages to ${res.filePath?.substringAfterLast('/')}"
                                         } else {
                                             res.message
                                         }
                                     } catch (e: Exception) {
-                                        backupStatusMessage = "Export failed: ${e.message}"
+                                        backupStatusMessage = if (isRu) "Ошибка экспорта: ${e.message}" else "Export failed: ${e.message}"
                                     } finally {
                                         isBackupLoading = false
                                     }
@@ -681,13 +685,13 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             enabled = !isBackupLoading && backupPassphrase.isNotBlank()
                         ) {
-                            Text("Export File", fontSize = 12.sp)
+                            Text(if (isRu) "Экспорт в файл" else "Export File", fontSize = 12.sp)
                         }
 
                         OutlinedButton(
                             onClick = {
                                 if (backupPassphrase.isBlank()) {
-                                    backupStatusMessage = "Passphrase cannot be empty"
+                                    backupStatusMessage = if (isRu) "Парольная фраза не может быть пустой" else "Passphrase cannot be empty"
                                     return@OutlinedButton
                                 }
                                 isBackupLoading = true
@@ -701,7 +705,7 @@ fun SettingsScreen(
                                             passphrase = backupPassphrase.toCharArray()
                                         )
                                         backupStatusMessage = if (res.success) {
-                                            "Restored ${res.messageCount} messages successfully"
+                                            if (isRu) "Восстановлено ${res.messageCount} сообщений" else "Restored ${res.messageCount} messages successfully"
                                         } else {
                                             res.message
                                         }
@@ -715,7 +719,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             enabled = !isBackupLoading && backupPassphrase.isNotBlank()
                         ) {
-                            Text("Import File", fontSize = 12.sp)
+                            Text(if (isRu) "Импорт из файла" else "Import File", fontSize = 12.sp)
                         }
                     }
                 }
@@ -747,8 +751,14 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Message Notifications", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                            Text("Show notifications for incoming messages", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (isRu) "Уведомления о сообщениях" else "Message Notifications",
+                                fontWeight = FontWeight.Medium, fontSize = 14.sp
+                            )
+                            Text(
+                                if (isRu) "Показывать уведомления о входящих сообщениях" else "Show notifications for incoming messages",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(
                             checked = notificationsEnabled,
@@ -767,8 +777,14 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("In-App Sounds", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                            Text("Play audio alerts for sent and received messages", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (isRu) "Звуки в приложении" else "In-App Sounds",
+                                fontWeight = FontWeight.Medium, fontSize = 14.sp
+                            )
+                            Text(
+                                if (isRu) "Звуковые оповещения об отправленных и полученных сообщениях" else "Play audio alerts for sent and received messages",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(
                             checked = inAppSoundsEnabled,
@@ -789,14 +805,14 @@ fun SettingsScreen(
                                 }
                                 context.startActivity(intent)
                             } catch (_: Exception) {
-                                Toast.makeText(context, "Cannot open system settings", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, if (isRu) "Не удалось открыть системные настройки" else "Cannot open system settings", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("System Notification Settings", fontSize = 13.sp)
+                        Text(if (isRu) "Системные настройки уведомлений" else "System Notification Settings", fontSize = 13.sp)
                     }
                 }
             },
@@ -822,7 +838,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Temporary Cache", fontSize = 14.sp)
+                        Text(if (isRu) "Временный кэш" else "Temporary Cache", fontSize = 14.sp)
                         Text(cacheSizeMb, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
 
@@ -831,16 +847,16 @@ fun SettingsScreen(
                             try {
                                 context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
                                 cacheSizeMb = "0.0 MB"
-                                Toast.makeText(context, "Cache cleared successfully", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, if (isRu) "Кэш очищен" else "Cache cleared successfully", Toast.LENGTH_SHORT).show()
                             } catch (e: Exception) {
-                                Toast.makeText(context, "Failed to clear cache: ${e.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, (if (isRu) "Не удалось очистить кэш: " else "Failed to clear cache: ") + e.message, Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clear Temporary Cache")
+                        Text(if (isRu) "Очистить временный кэш" else "Clear Temporary Cache")
                     }
 
                     HorizontalDivider()
@@ -850,11 +866,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Local Vault Storage", fontSize = 14.sp)
+                        Text(if (isRu) "Локальное хранилище" else "Local Vault Storage", fontSize = 14.sp)
                         Text("SQLCipher AES-256", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(
-                        text = "Encrypted local SQLite database managed by Android KeyStore master key.",
+                        text = if (isRu) "Зашифрованная локальная база SQLite, ключ хранится в Android KeyStore." else "Encrypted local SQLite database managed by Android KeyStore master key.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -865,6 +881,13 @@ fun SettingsScreen(
                     Text(strings.ok)
                 }
             }
+        )
+    }
+
+    if (showAiSettings) {
+        AiSettingsDialog(
+            isRussian = currentLang == AppLanguage.RUSSIAN,
+            onDismiss = { showAiSettings = false }
         )
     }
 
@@ -1423,7 +1446,7 @@ fun SettingsScreen(
                                     Toast.makeText(context, strings.tokensRevoked, Toast.LENGTH_SHORT).show()
                                     showQrDialog = false
                                 } else {
-                                    Toast.makeText(context, "Failed to revoke tokens", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (isRu) "Не удалось отозвать токены" else "Failed to revoke tokens", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -1442,13 +1465,13 @@ fun SettingsScreen(
                             putExtra(Intent.EXTRA_TEXT, profileUri)
                             type = "text/plain"
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share HexShard Profile"))
+                        context.startActivity(Intent.createChooser(sendIntent, if (isRu) "Поделиться профилем HexShard" else "Share HexShard Profile"))
                     },
                     enabled = profileUri.isNotBlank()
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share Link")
+                    Text(if (isRu) "Поделиться ссылкой" else "Share Link")
                 }
             },
             dismissButton = {
@@ -1509,7 +1532,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    Text("Or paste profile link / URI:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (isRu) "Или вставьте ссылку / URI профиля:" else "Or paste profile link / URI:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     OutlinedTextField(
                         value = manualQrInput,
@@ -1591,14 +1614,14 @@ fun SettingsScreen(
                                     val chatRepo = ChatRepository(db.chatDao(), context)
                                     val result = chatRepo.getOrCreateDirectConversation(p.userId, p.displayName.ifBlank { p.username })
                                     if (result.isSuccess) {
-                                        Toast.makeText(context, "Contact added", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (isRu) "Контакт добавлен" else "Contact added", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        Toast.makeText(context, "Contact added, but the chat could not be created", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (isRu) "Контакт добавлен, но чат создать не удалось" else "Contact added, but the chat could not be created", Toast.LENGTH_SHORT).show()
                                     }
                                     showScanQrDialog = false
                                     onBack()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Failed to import contact: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, (if (isRu) "Не удалось добавить контакт: " else "Failed to import contact: ") + e.message, Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -2024,6 +2047,13 @@ fun SettingsScreen(
                         title = strings.language,
                         subtitle = if (currentLang == AppLanguage.RUSSIAN) strings.russian else strings.english,
                         onClick = { showLanguage = true }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                    SettingsItem(
+                        icon = Icons.Default.Tune,
+                        title = if (currentLang == AppLanguage.RUSSIAN) "Настройки ИИ" else "AI settings",
+                        subtitle = if (currentLang == AppLanguage.RUSSIAN) "Температура, размышления, инструкции" else "Temperature, reasoning, instructions",
+                        onClick = { showAiSettings = true }
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                     SettingsItem(icon = Icons.Default.Storage, title = strings.storageData, onClick = { showStorageDialog = true })

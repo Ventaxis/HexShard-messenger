@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,19 +25,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.HexShardTeal
@@ -49,7 +52,34 @@ sealed class MarkdownBlock {
     data class Header(val level: Int, val text: String) : MarkdownBlock()
     data class CodeBlock(val language: String, val code: String) : MarkdownBlock()
     data class Blockquote(val text: String) : MarkdownBlock()
-    data class ListItem(val bullet: String, val text: String) : MarkdownBlock()
+    data class ListItem(val bullet: String, val text: String, val depth: Int = 0) : MarkdownBlock()
+
+    /** Pipe table already laid out as padded monospace text. */
+    data class Table(val text: String) : MarkdownBlock()
+    object HorizontalRule : MarkdownBlock()
+}
+
+/** Spacing depends on the pair of blocks: list items sit tight, sections breathe. */
+private fun gapBetween(previous: MarkdownBlock?, current: MarkdownBlock): Dp = when {
+    previous == null -> 0.dp
+    previous is MarkdownBlock.ListItem && current is MarkdownBlock.ListItem -> 3.dp
+    current is MarkdownBlock.HorizontalRule || previous is MarkdownBlock.HorizontalRule -> 10.dp
+    current is MarkdownBlock.Header -> 12.dp
+    previous is MarkdownBlock.Header -> 8.dp
+    current is MarkdownBlock.Table || previous is MarkdownBlock.Table -> 10.dp
+    current is MarkdownBlock.CodeBlock || previous is MarkdownBlock.CodeBlock -> 8.dp
+    current is MarkdownBlock.ListItem || previous is MarkdownBlock.ListItem -> 6.dp
+    else -> 8.dp
+}
+
+private fun openUrlAt(uriHandler: UriHandler, annotated: AnnotatedString, offset: Int) {
+    annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
+        .firstOrNull()?.let { annotation ->
+            try {
+                uriHandler.openUri(annotation.item)
+            } catch (_: Exception) {
+            }
+        }
 }
 
 @Composable
@@ -59,34 +89,38 @@ fun MarkdownText(
     color: Color = Color.Unspecified,
     isDark: Boolean = true
 ) {
-    val blocks = parseMarkdownBlocks(text)
+    val blocks = remember(text) { parseMarkdownBlocks(text) }
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
 
     Column(modifier = modifier) {
         blocks.forEachIndexed { index, block ->
-            if (index > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
+            val gap = gapBetween(blocks.getOrNull(index - 1), block)
+            if (gap > 0.dp) {
+                Spacer(modifier = Modifier.height(gap))
             }
             when (block) {
                 is MarkdownBlock.Header -> {
                     val fontSize = when (block.level) {
                         1 -> 18.sp
                         2 -> 16.sp
-                        else -> 14.sp
+                        else -> 15.sp
                     }
-                    val headerAnnotated = parseInlineMarkdown(block.text, color, isDark)
+                    // No fontSize inside the spans: it used to force every header
+                    // down to 14sp and headers looked exactly like body text.
+                    val headerAnnotated = remember(block.text, color, isDark) {
+                        parseInlineMarkdown(block.text, color, isDark)
+                    }
                     Text(
                         text = headerAnnotated,
                         fontSize = fontSize,
                         fontWeight = FontWeight.Bold,
                         color = color,
-                        lineHeight = (fontSize.value * 1.3f).sp
+                        lineHeight = (fontSize.value * 1.25f).sp
                     )
                 }
                 is MarkdownBlock.CodeBlock -> {
                     val codeBg = if (isDark) Color(0xFF141920) else Color(0xFFF1F5F9)
-                    val codeBorder = if (isDark) Color(0xFF24303E) else Color(0xFFCBD5E1)
                     val codeTxtColor = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
 
                     Box(
@@ -138,6 +172,34 @@ fun MarkdownText(
                         }
                     }
                 }
+                is MarkdownBlock.Table -> {
+                    val tableBg = if (isDark) Color(0xFF141920) else Color(0xFFF1F5F9)
+                    val tableTxt = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(tableBg)
+                            .padding(8.dp)
+                    ) {
+                        Box(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            Text(
+                                text = block.text,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = tableTxt
+                            )
+                        }
+                    }
+                }
+                is MarkdownBlock.HorizontalRule -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(color.copy(alpha = 0.18f))
+                    )
+                }
                 is MarkdownBlock.Blockquote -> {
                     val quoteBarColor = if (isDark) HexShardTealLight else HexShardTeal
                     val quoteBg = if (isDark) Color(0xFF11171E) else Color(0xFFF8FAFC)
@@ -155,59 +217,105 @@ fun MarkdownText(
                                 .background(quoteBarColor, RoundedCornerShape(2.dp))
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        val quoteAnnotated = parseInlineMarkdown(block.text, color.copy(alpha = 0.9f), isDark)
-                        Text(
-                            text = quoteAnnotated,
-                            fontSize = 13.sp,
-                            fontStyle = FontStyle.Italic,
-                            color = color.copy(alpha = 0.9f),
-                            lineHeight = 18.sp
-                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            val quoteAnnotated = remember(block.text, color, isDark) {
+                                parseInlineMarkdown(block.text, color.copy(alpha = 0.9f), isDark)
+                            }
+                            ClickableText(
+                                text = quoteAnnotated,
+                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                                onClick = { offset -> openUrlAt(uriHandler, quoteAnnotated, offset) }
+                            )
+                        }
                     }
                 }
                 is MarkdownBlock.ListItem -> {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = (block.depth.coerceIn(0, 3) * 12).dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Text(
                             text = block.bullet,
                             fontSize = 14.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) HexShardTealLight else HexShardTeal
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        val itemAnnotated = parseInlineMarkdown(block.text, color, isDark)
+                        val itemAnnotated = remember(block.text, color, isDark) {
+                            parseInlineMarkdown(block.text, color, isDark)
+                        }
                         ClickableText(
                             text = itemAnnotated,
-                            onClick = { offset ->
-                                itemAnnotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                    .firstOrNull()?.let { annotation ->
-                                        try {
-                                            uriHandler.openUri(annotation.item)
-                                        } catch (_: Exception) {}
-                                    }
-                            }
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                            onClick = { offset -> openUrlAt(uriHandler, itemAnnotated, offset) }
                         )
                     }
                 }
                 is MarkdownBlock.Paragraph -> {
-                    val paragraphAnnotated = parseInlineMarkdown(block.text, color, isDark)
+                    val paragraphAnnotated = remember(block.text, color, isDark) {
+                        parseInlineMarkdown(block.text, color, isDark)
+                    }
                     ClickableText(
                         text = paragraphAnnotated,
-                        onClick = { offset ->
-                            paragraphAnnotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                .firstOrNull()?.let { annotation ->
-                                    try {
-                                        uriHandler.openUri(annotation.item)
-                                    } catch (_: Exception) {}
-                                }
-                        }
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                        onClick = { offset -> openUrlAt(uriHandler, paragraphAnnotated, offset) }
                     )
                 }
             }
         }
     }
+}
+
+private val HORIZONTAL_RULE_RE = Regex("^(?:-{3,}|\\*{3,}|_{3,})$")
+private val NUMBERED_ITEM_RE = Regex("^(\\d+)\\.\\s+(.*)$")
+private val TABLE_SEPARATOR_CELL_RE = Regex("^:?-{2,}:?$")
+
+private fun isHorizontalRule(line: String): Boolean = HORIZONTAL_RULE_RE.matches(line)
+
+private fun splitTableRow(line: String): List<String> {
+    var body = line.trim()
+    if (body.startsWith("|")) body = body.substring(1)
+    if (body.endsWith("|")) body = body.dropLast(1)
+    return body.split("|").map { cell ->
+        // Inline markers have no meaning inside a monospace table — strip them so
+        // cells show clean values instead of raw ** and backticks.
+        cell.trim().replace("**", "").replace("`", "")
+    }
+}
+
+private fun isTableSeparator(line: String): Boolean {
+    val trimmed = line.trim()
+    if (!trimmed.contains("|")) return false
+    val cells = splitTableRow(trimmed)
+    if (cells.isEmpty()) return false
+    return cells.all { TABLE_SEPARATOR_CELL_RE.matches(it) }
+}
+
+private fun renderTableText(header: List<String>, rows: List<List<String>>): String {
+    val columns = maxOf(header.size, rows.maxOfOrNull { it.size } ?: 0)
+    if (columns == 0) return ""
+    val widths = (0 until columns).map { column ->
+        val headerLen = header.getOrNull(column)?.length ?: 0
+        val rowLen = rows.maxOfOrNull { it.getOrNull(column)?.length ?: 0 } ?: 0
+        maxOf(headerLen, rowLen, 3).coerceAtMost(40)
+    }
+    fun padRow(cells: List<String>): String = (0 until columns).joinToString("  ") { column ->
+        // Never truncate: a long cell may push its row wider, but no value is lost.
+        (cells.getOrNull(column) ?: "").padEnd(widths[column])
+    }
+    val builder = StringBuilder()
+    builder.append(padRow(header))
+    builder.append('\n')
+    builder.append((0 until columns).joinToString("  ") { "-".repeat(widths[it]) })
+    for (row in rows) {
+        builder.append('\n')
+        builder.append(padRow(row))
+    }
+    return builder.toString()
 }
 
 fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
@@ -235,6 +343,24 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             continue
         }
 
+        if (isHorizontalRule(trimmed)) {
+            blocks.add(MarkdownBlock.HorizontalRule)
+            i++
+            continue
+        }
+
+        if (trimmed.startsWith("|") && i + 1 < totalLines && isTableSeparator(lines[i + 1])) {
+            val header = splitTableRow(trimmed)
+            val rows = mutableListOf<List<String>>()
+            i += 2
+            while (i < totalLines && lines[i].trim().startsWith("|")) {
+                rows.add(splitTableRow(lines[i].trim()))
+                i++
+            }
+            blocks.add(MarkdownBlock.Table(renderTableText(header, rows)))
+            continue
+        }
+
         if (trimmed.startsWith("#")) {
             val level = trimmed.takeWhile { it == '#' }.length
             val content = trimmed.drop(level).trim()
@@ -251,18 +377,18 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         }
 
         if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) {
-            val bullet = "•"
+            val depth = ((line.length - line.trimStart().length) / 2).coerceIn(0, 3)
+            val bullet = if (depth == 0) "•" else "◦"
             val content = trimmed.drop(2).trim()
-            blocks.add(MarkdownBlock.ListItem(bullet, content))
+            blocks.add(MarkdownBlock.ListItem(bullet, content, depth))
             i++
             continue
         }
 
-        val numberedMatch = Regex("^(\\d+)\\.\\s+(.*)$").find(trimmed)
+        val numberedMatch = NUMBERED_ITEM_RE.find(trimmed)
         if (numberedMatch != null) {
-            val num = numberedMatch.groupValues[1]
-            val content = numberedMatch.groupValues[2]
-            blocks.add(MarkdownBlock.ListItem("$num.", content))
+            val depth = ((line.length - line.trimStart().length) / 2).coerceIn(0, 3)
+            blocks.add(MarkdownBlock.ListItem(numberedMatch.groupValues[1] + ".", numberedMatch.groupValues[2], depth))
             i++
             continue
         }
@@ -279,8 +405,11 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             val currTrimmed = curr.trim()
             if (currTrimmed.isBlank() || currTrimmed.startsWith("```") ||
                 currTrimmed.startsWith("#") || currTrimmed.startsWith(">") ||
+                currTrimmed.startsWith("|") ||
                 currTrimmed.startsWith("- ") || currTrimmed.startsWith("* ") ||
-                Regex("^(\\d+)\\.\\s+(.*)$").matches(currTrimmed)
+                currTrimmed.startsWith("+ ") ||
+                isHorizontalRule(currTrimmed) ||
+                NUMBERED_ITEM_RE.matches(currTrimmed)
             ) {
                 break
             }
@@ -388,6 +517,9 @@ fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): Ann
                     cursor = closeIdx + 2
                     continue
                 }
+                // Unpaired ** markers: drop them instead of printing raw asterisks.
+                cursor += 2
+                continue
             }
 
             // Check for italic *text* or _text_ — underscores must not swallow
@@ -413,11 +545,12 @@ fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): Ann
                 }
             }
 
-            // Plain character
+            // Plain character. No fontSize here: the Text/ClickableText style owns
+            // it, otherwise headers and every other block got pinned to 14sp.
             val start = length
             append(sanitized[cursor])
             addStyle(
-                style = SpanStyle(color = defaultColor, fontSize = 14.sp),
+                style = SpanStyle(color = defaultColor),
                 start = start,
                 end = length
             )

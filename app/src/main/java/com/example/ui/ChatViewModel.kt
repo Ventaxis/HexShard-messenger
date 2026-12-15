@@ -9,7 +9,7 @@ import com.example.data.database.isAiAssistant
 import com.example.data.database.isSavedMessages
 import com.example.network.AiModelOption
 import com.example.network.AiResult
-import com.example.network.GeminiService
+import com.example.network.AiAssistantService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.text.SimpleDateFormat
@@ -54,7 +54,7 @@ data class UnifiedSearchResults(
 
 class ChatViewModel @Inject constructor(
     private val repository: ChatRepository,
-    private val geminiService: GeminiService
+    private val aiAssistantService: AiAssistantService
 ) : ViewModel() {
 
     private val _selectedChatId = MutableStateFlow<Int?>(null)
@@ -914,7 +914,7 @@ class ChatViewModel @Inject constructor(
                 // Guard with a generous timeout: the server may run web search (6s) plus
                 // a multi-model fallback chain (up to ~66s worst case)
                 val result = kotlinx.coroutines.withTimeoutOrNull(90000L) {
-                    geminiService.requestAssistant(
+                    aiAssistantService.requestAssistant(
                         prompt = userMsg,
                         imageBytes = imageBytes,
                         imageMimeType = mimeType,

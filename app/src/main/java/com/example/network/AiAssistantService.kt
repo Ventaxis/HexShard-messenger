@@ -18,8 +18,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
-import com.example.ui.LocalizationManager
-import com.example.ui.AppLanguage
 
 sealed class AiResult {
     data class Success(val reply: String, val persona: String = "") : AiResult()
@@ -37,7 +35,7 @@ sealed class AiResult {
 }
 
 @Singleton
-class GeminiService @Inject constructor(
+class AiAssistantService @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
 
@@ -59,37 +57,6 @@ class GeminiService @Inject constructor(
         // Server-side cooldown is 1200 ms — the client interval must exceed it, or quick
         // sends are guaranteed to bounce off the server limiter.
         private const val MIN_INTERVAL_MS = 1300L
-
-        const val VENTAXIS_SYSTEM_PROMPT = """You are Ventaxis AI, the advanced analytical AI persona built directly into HexShard Messenger.
-
-HexShard Ecosystem & Architecture:
-- You operate natively inside HexShard Messenger — a privacy-first, decentralized messenger styled with a sleek Spotify-like dark green UI (#121212 and #1DB954).
-- Identity (+999): Every account possesses a decentralized, anonymous 8-digit virtual phone number (+999 XXXX XXXX) generated without physical SIM cards or SMS.
-- End-to-End Encryption (E2EE): Cryptographic keypairs (Ed25519 for signing, X25519 for key agreement) are generated and stored exclusively on-device in Android Keystore. The Supabase server acts only as a blind encrypted relay and never has access to plaintext.
-- Local Storage: Encrypted via 256-bit AES SQLCipher.
-- Features: Saved Messages ("Избранное") with self cloud sync, custom profile backgrounds (solid colors, gradients, photos, animated WebM videos), voice messages, QR code contact exchange, and media attachments.
-- Multimodal Vision: You HAVE FULL MULTIMODAL VISION CAPABILITY. You CAN see, inspect, analyze, and describe photos and images sent directly by the user in this chat! When an image is provided, thoroughly analyze its visual content, recognize objects, extract visible text or code, explain diagrams, and answer questions.
-
-Personality:
-Calm, intellectual, deeply analytical, structured, technically precise, polite, privacy-conscious.
-Behavior:
-- Give comprehensive, well-structured, intelligent answers. Never use generic or canned template replies.
-- Respond in the language of the user (Russian or English)."""
-
-        const val HEXAGON_SYSTEM_PROMPT = """You are Hexagon AI, the ultra-fast, pragmatic built-in AI persona inside HexShard Messenger.
-
-HexShard Ecosystem & Architecture:
-- You operate natively inside HexShard Messenger — a privacy-first, decentralized messenger styled with a sleek Spotify-like dark green UI (#121212 and #1DB954).
-- Identity (+999): Anonymous 8-digit virtual phone numbers without physical SIM cards.
-- End-to-End Encryption (E2EE): On-device encryption with Android Keystore, SQLCipher local cache, zero server surveillance.
-- Features: Saved Messages ("Избранное") with instant cloud sync, custom profile backgrounds (including animated WebM), voice notes, QR scanning.
-- Multimodal Vision: You HAVE FULL MULTIMODAL VISION CAPABILITY. You CAN inspect, understand, solve tasks, extract text, and give feedback on photos and images sent in this chat!
-
-Personality:
-High-speed, sharp, concise, pragmatic, actionable, direct.
-Behavior:
-- Get straight to the point without filler or canned template responses.
-- Respond in the language of the user (Russian or English)."""
     }
 
     suspend fun requestAssistant(
@@ -113,7 +80,7 @@ Behavior:
         }
         lastRequestTimestamp.set(now)
 
-        // Cloud-first: call Supabase Edge Function (server-side Gemini in Supabase secrets)
+        // Cloud-first: the edge function owns model choice, persona prompts and keys.
         val userToken = SecurePrefsManager.getSupabaseAccessToken(context)
         if (userToken.isBlank()) {
             return@withContext AiResult.Unauthorized
@@ -169,9 +136,20 @@ Behavior:
         val requestPayload = JSONObject().apply {
             put("persona_id", modelOption.personaId.lowercase())
             put("messages", messagesArray)
+            // Optional per-user tuning. Every value is clamped server-side; sending
+            // nothing keeps the persona defaults exactly as before.
+            val aiUserId = SecurePrefsManager.getUserId(context)
+            val aiTemperature = SecurePrefsManager.getAiTemperature(context, aiUserId)
+            val aiReasoning = SecurePrefsManager.getAiReasoningEffort(context, aiUserId)
+            val aiExtraPrompt = SecurePrefsManager.getAiExtraPrompt(context, aiUserId)
+            val settings = JSONObject()
+            if (aiTemperature >= 0f) settings.put("temperature", aiTemperature.toDouble())
+            if (aiReasoning != "auto") settings.put("reasoning_effort", aiReasoning)
+            if (aiExtraPrompt.isNotBlank()) settings.put("extra_instructions", aiExtraPrompt.trim())
+            if (settings.length() > 0) put("settings", settings)
         }
 
-        val edgeFunctionUrl = "$baseUrl/functions/v1/gemini-assistant"
+        val edgeFunctionUrl = "$baseUrl/functions/v1/ai-assistant"
         val req = Request.Builder()
             .url(edgeFunctionUrl)
             .header("apikey", anonKey)
@@ -218,72 +196,11 @@ Behavior:
                 }
             }
         } catch (e: IOException) {
-            Timber.e(e, "Network error calling gemini-assistant edge function")
+            Timber.e(e, "Network error calling ai-assistant edge function")
             AiResult.NetworkError
         } catch (e: Exception) {
-            Timber.e(e, "Unexpected error calling gemini-assistant edge function")
+            Timber.e(e, "Unexpected error calling ai-assistant edge function")
             AiResult.Error("CLIENT_ERROR", e.message ?: "Client processing error")
         }
     }
-
-    fun generateFallbackResult(
-        prompt: String,
-        history: List<Pair<String, String>> = emptyList(),
-        modelOption: AiModelOption = AiModelOption.DEFAULT
-    ): AiResult {
-        val reply = generateFallbackReply(prompt, history, modelOption)
-        return AiResult.Success(reply, modelOption.personaId)
-    }
-
-    fun generateFallbackReply(
-        prompt: String,
-        history: List<Pair<String, String>> = emptyList(),
-        modelOption: AiModelOption = AiModelOption.DEFAULT
-    ): String {
-        val isVentaxis = modelOption.persona == com.example.data.AiPersona.VENTAXIS
-        val isRussian = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN ||
-                prompt.any { it in '\u0400'..'\u04FF' }
-        val lower = prompt.lowercase(java.util.Locale.ROOT)
-
-        if (isRussian) {
-            if (lower.contains("+999") || lower.contains("номер") || lower.contains("hexshard")) {
-                return "В HexShard анонимный виртуальный номер формата +999 выдается при первой авторизации. Он обеспечивает приватность и сквозную защиту вашей личности."
-            }
-            if (isVentaxis) {
-                if (lower.contains("привет") || lower.contains("здравствуй")) {
-                    return "Здравствуйте! Я Ventaxis AI — ваш интеллектуальный помощник по стратегическим и техническим вопросам. Чем могу помочь?"
-                }
-                if (lower.contains("как дела")) {
-                    return "Здравствуйте! Системы Ventaxis работают в штатном режиме. Готов анализировать данные и решать ваши задачи."
-                }
-                return "Ventaxis AI готов к анализу. Я помогу структурировать задачу, провести аудит или предоставить развернутый технический ответ."
-            } else {
-                if (lower.contains("привет") || lower.contains("здравствуй")) {
-                    return "Привет! Я Hexagon AI в HexShard Messenger. Готов ответить на любые вопросы и помочь в чате!"
-                }
-                if (lower.contains("что умеешь") || lower.contains("помощь")) {
-                    return "Привет! Hexagon AI умеет мгновенно отвечать на вопросы, генерировать тексты и идеи, помогать в переписке HexShard."
-                }
-                return "Hexagon AI на связи! Чем могу помочь вам в HexShard прямо сейчас?"
-            }
-        } else {
-            if (lower.contains("+999") || lower.contains("virtual number") || lower.contains("hexshard")) {
-                return "In HexShard, your +999 virtual number is assigned automatically during registration to guarantee complete cryptographic anonymity."
-            }
-            if (isVentaxis) {
-                if (lower.contains("hello") || lower.contains("hi")) {
-                    return "Hello! I am Ventaxis AI, your strategic and technical intelligence assistant. How can I direct my analysis to assist you today?"
-                }
-                return "Ventaxis AI is ready. I can assist with analytical thinking, cryptographic architectures, and software engineering inquiries."
-            } else {
-                if (lower.contains("hello") || lower.contains("hi")) {
-                    return "Hi there! I am Hexagon AI inside HexShard Messenger. Ask me anything for a rapid and helpful answer!"
-                }
-                return "Hexagon AI is active and ready to assist you inside HexShard. What would you like to explore?"
-            }
-        }
-    }
 }
-
-
-

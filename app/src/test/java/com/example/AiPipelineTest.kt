@@ -84,11 +84,7 @@ class AiPipelineTest {
         assertNotNull(errModel.getLocalizedMessage(RussianStrings))
     }
 
-    @Test
-    fun testPersonaSystemPromptsConfigured() {
-        assertTrue(com.example.network.GeminiService.VENTAXIS_SYSTEM_PROMPT.contains("Ventaxis AI"))
-        assertTrue(com.example.network.GeminiService.HEXAGON_SYSTEM_PROMPT.contains("Hexagon AI"))
-        assertEquals("ventaxis", AiModelOption.VENTAXIS.personaId)
-        assertEquals("hexagon", AiModelOption.HEXAGON.personaId)
-    }
+    // Persona system prompts live server-side (supabase/functions/ai-assistant)
+    // and are covered by the Deno edge-function tests in CI. The app module only
+    // routes persona ids — mapping itself is asserted by testAiModelOptionMapping.
 }
