@@ -50,7 +50,7 @@ full posture, the verified strengths and every known trade-off (nothing is silen
 
 Highlights: hardware-key fail-closed design · HMAC integrity before GCM decryption ·
 TOFU peer-key pinning with quarantine · webhook secrets compared as SHA-256 digests ·
-single-use atomic challenges · two-axis security audits with no CRITICAL/HIGH findings.
+single-use atomic challenges · independent security audits with no CRITICAL/HIGH findings.
 
 ## Testing
 

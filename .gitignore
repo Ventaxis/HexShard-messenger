@@ -16,3 +16,11 @@
 local.properties
 .env
 supabase/.temp/
+# Local tooling and AI-assistant workspaces — never part of the product history
+/.zcode/
+/.claude/
+/graphify-out/
+/AGENTS.md
+/CLAUDE.md
+/docs/CODE_REVIEW_*.md
+google-services (*).json
