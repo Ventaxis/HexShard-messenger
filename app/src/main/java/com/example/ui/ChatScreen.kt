@@ -1320,15 +1320,15 @@ fun ChatArea(
     // its own item. Scrolling to messages.size - 1 therefore landed short of the end,
     // and with several day groups the list visibly jumped UP on each new message.
     val groupedMessages = remember(filteredMessages, strings) {
-        filteredMessages.groupBy { timestamp ->
+        filteredMessages.groupBy { msg ->
             val cal = java.util.Calendar.getInstance()
             val today = cal.get(java.util.Calendar.DAY_OF_YEAR)
-            cal.timeInMillis = timestamp
+            cal.timeInMillis = msg.timestamp
             val msgDay = cal.get(java.util.Calendar.DAY_OF_YEAR)
             when {
                 today == msgDay -> strings.today
                 today - msgDay == 1 -> strings.yesterday
-                else -> java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
+                else -> java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(java.util.Date(msg.timestamp))
             }
         }
     }
