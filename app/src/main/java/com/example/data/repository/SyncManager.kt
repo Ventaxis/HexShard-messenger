@@ -187,6 +187,11 @@ class SyncManager(
         syncJobInstance?.cancel()
         syncJobInstance = null
         syncJob.cancelChildren()
+        // SECURITY: drain records queued for the previous account — a stale record
+        // must never be processed into the next account's database after a switch.
+        while (realtimeQueue.tryReceive().isSuccess) {
+            // discard
+        }
     }
 
     private suspend fun syncIncomingMessages(currentUserId: String) = withContext(Dispatchers.IO) {

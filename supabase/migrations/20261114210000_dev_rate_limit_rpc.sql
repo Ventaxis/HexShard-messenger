@@ -16,4 +16,4 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.dev_rate_limit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.dev_rate_limit(uuid, text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.dev_rate_limit(uuid, text, jsonb) TO service_role;

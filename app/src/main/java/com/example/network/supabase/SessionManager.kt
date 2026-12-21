@@ -189,6 +189,10 @@ object SessionManager {
                 }
                 code == 408 || code == 429 || code in 500..599 -> {
                     // VPN / transient rate-limit / server 5xx: NEVER wipe session or tokens!
+                    // But do not revive a session the user has already logged out of.
+                    if (!isGenerationActive(currentGen)) {
+                        return@withContext _authState.value
+                    }
                     Timber.w("Supabase returned status $code ($body). Preserving session as AUTHENTICATED_OFFLINE_CACHED.")
                     commitSession(context, userId, accessToken, refreshToken, currentGen, AuthState.AUTHENTICATED_OFFLINE_CACHED)
                     return@withContext AuthState.AUTHENTICATED_OFFLINE_CACHED
@@ -216,6 +220,9 @@ object SessionManager {
                 }
             }
         } catch (e: Exception) {
+            if (!isGenerationActive(currentGen)) {
+                return@withContext _authState.value
+            }
             Timber.w(e, "Network exception during Supabase session validation. Using AUTHENTICATED_OFFLINE_CACHED.")
             commitSession(context, userId, accessToken, refreshToken, currentGen, AuthState.AUTHENTICATED_OFFLINE_CACHED)
             return@withContext AuthState.AUTHENTICATED_OFFLINE_CACHED

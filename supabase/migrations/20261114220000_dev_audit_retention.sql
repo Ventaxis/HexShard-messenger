@@ -15,3 +15,8 @@ BEGIN
     VALUES (p_account_id, p_action, p_details);
     RETURN true;
 END $$;
+
+-- CREATE OR REPLACE keeps the ACL, but state it explicitly so the service-role-only
+-- boundary from 20261114210000 survives this redefinition on every deploy order.
+REVOKE ALL ON FUNCTION public.dev_rate_limit(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dev_rate_limit(uuid, text, jsonb) TO service_role;

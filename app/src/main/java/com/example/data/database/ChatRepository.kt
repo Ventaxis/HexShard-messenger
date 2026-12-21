@@ -339,6 +339,9 @@ open class ChatRepository(
             userRepository.clearCache()
             if (currentAccount.isNotBlank()) {
                 E2ECryptoManager.deleteKeys(currentAccount)
+                // SECURITY: drop the cached exportable key material too; deleteKeys()
+                // only wipes Keystore aliases and in-memory caches.
+                com.example.crypto.CryptoBackupManager.clearCachedKeys(context, currentAccount)
                 com.example.data.PeerKeyTrustStore.clearForAccount(context, currentAccount)
                 chatDao.clearAllChatsForAccount(currentAccount)
                 chatDao.clearAllMessagesForAccount(currentAccount)
@@ -373,7 +376,14 @@ open class ChatRepository(
                     Timber.w("Conversation RPC $rpc failed: $body")
                     return@withContext null
                 }
-                org.json.JSONObject(body).optLong("$rpc", body.toLongOrNull() ?: 0L)
+                // RPCs return a scalar BIGINT (e.g. "5"); tolerate JSON object form too.
+                val trimmed = body.trim()
+                if (trimmed.startsWith("{")) {
+                    val obj = org.json.JSONObject(trimmed)
+                    obj.optLong("$rpc", obj.optLong("result", 0L))
+                } else {
+                    trimmed.toLongOrNull() ?: 0L
+                }
             } catch (e: Exception) {
                 Timber.w(e, "Conversation RPC $rpc exception")
                 null

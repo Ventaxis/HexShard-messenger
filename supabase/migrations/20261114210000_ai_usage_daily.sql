@@ -25,5 +25,7 @@ BEGIN
     RETURN v_used;
 END $$;
 
+-- SECURITY: the caller identity comes from the edge function (service_role),
+-- never from a client-chosen p_account_id. Only service_role may call this.
 REVOKE ALL ON FUNCTION public.ai_daily_quota_consume(uuid, int) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.ai_daily_quota_consume(uuid, int) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ai_daily_quota_consume(uuid, int) TO service_role;

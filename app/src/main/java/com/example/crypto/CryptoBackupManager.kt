@@ -434,4 +434,17 @@ object CryptoBackupManager {
             .putString("crypto_self_secret_$accountId", Base64.getEncoder().encodeToString(selfSecret))
             .apply()
     }
+
+    /** Removes the restored/exportable key material cached for [accountId] on deletion. */
+    fun clearCachedKeys(context: Context, accountId: String) {
+        if (accountId.isBlank()) return
+        val prefs = SecurePrefsManager.getPrefs(context)
+        prefs.edit()
+            .remove("crypto_ecdh_priv_$accountId")
+            .remove("crypto_ecdh_pub_$accountId")
+            .remove("crypto_sign_priv_$accountId")
+            .remove("crypto_sign_pub_$accountId")
+            .remove("crypto_self_secret_$accountId")
+            .apply()
+    }
 }

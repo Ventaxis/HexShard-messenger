@@ -85,11 +85,13 @@ class CryptoRepository(
         val sharedSecret = if (isSelfOrAi) {
             E2ECryptoManager.deriveSelfStorageSecret(currentUserId)
         } else {
-            // Encryption follows the recipient's PUBLISHED key (see CryptoTrustPolicy
-            // .outboundKey): a stale pin from before the recipient's re-login encrypts
-            // to a key the recipient cannot open any more. Trust for inbound content
-            // is enforced on the recipient side (key_rotated banner + pin checks).
+            // SECURITY: encrypt to the PINNED identity key (TOFU). The served key is
+            // only used for peers never pinned yet. A changed served key must never
+            // silently redirect outbound traffic to an attacker-controlled key.
             val trusted = userRepository.getTrustedUserPublicKey(recipientId)
+            if (trusted != null && trusted.keyChanged) {
+                Timber.w("SECURITY: recipient $recipientId key changed vs pinned key; keeping pinned key for outbound")
+            }
             val recipientPubKey = com.example.crypto.CryptoTrustPolicy.outboundKey(trusted?.key, trusted?.pinnedKey)
             if (recipientPubKey != null) {
                 E2ECryptoManager.deriveSharedSecret(recipientPubKey, currentUserId)

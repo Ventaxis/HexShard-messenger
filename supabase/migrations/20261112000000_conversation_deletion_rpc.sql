@@ -7,6 +7,20 @@ CREATE TABLE IF NOT EXISTS public.conversation_deletions (
     deleted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (account_id, conversation_id)
 );
+-- Ordered-DB repair: 20261108000000 created this table without deleted_through;
+-- CREATE TABLE IF NOT EXISTS above is a no-op there, so add the column explicitly.
+ALTER TABLE public.conversation_deletions ADD COLUMN IF NOT EXISTS deleted_through BIGINT NOT NULL DEFAULT 0;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'conversation_deletions_deleted_through_check'
+          AND conrelid = 'public.conversation_deletions'::regclass
+    ) THEN
+        ALTER TABLE public.conversation_deletions
+            ADD CONSTRAINT conversation_deletions_deleted_through_check CHECK (deleted_through >= 0);
+    END IF;
+END $$;
 ALTER TABLE public.conversation_deletions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.conversation_deletions FROM PUBLIC, anon;
 DROP POLICY IF EXISTS "deletions_select_own" ON public.conversation_deletions;

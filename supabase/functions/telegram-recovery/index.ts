@@ -43,10 +43,13 @@ export async function handler(req: Request): Promise<Response> {
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      // SECURITY: lookup by the SHA-256 digest, not by the plaintext ticket id — the
+      // table only ever needs to store hashes (PRIVACY_POLICY/SECURITY claim hash-only).
+      const inputTicketHash = await sha256Hex(ticketId.toLowerCase());
       const { data: ticket, error: ticketErr } = await supabase
         .from("account_recovery_tickets")
         .select("*")
-        .eq("ticket_id", ticketId)
+        .eq("ticket_hash", inputTicketHash)
         .maybeSingle();
       if (ticketErr || !ticket) {
         return new Response(
@@ -66,12 +69,28 @@ export async function handler(req: Request): Promise<Response> {
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      // SECURITY: the ticket is only valid while the Telegram link is still live.
+      // /unlink deletes the link row; a ticket minted before the unlink must not be
+      // redeemable afterwards.
+      const { data: liveLink } = await supabase
+        .from("telegram_links")
+        .select("account_id")
+        .eq("account_id", ticket.account_id)
+        .eq("telegram_user_id", ticket.telegram_user_id)
+        .eq("verified", true)
+        .maybeSingle();
+      if (!liveLink) {
+        return new Response(
+          JSON.stringify({ error: "This Telegram account is no longer linked to the HexShard account." }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
       const { data: usedRows, error: usedErr } = await supabase
         .from("account_recovery_tickets")
         .update({ is_used: true })
-        .eq("ticket_id", ticketId)
+        .eq("ticket_hash", inputTicketHash)
         .eq("is_used", false)
-        .select("ticket_id");
+        .select("ticket_hash");
       if (usedErr || !usedRows || usedRows.length === 0) {
         return new Response(
           JSON.stringify({ error: "This recovery ticket has already been used." }),

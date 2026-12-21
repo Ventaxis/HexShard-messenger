@@ -11,10 +11,12 @@ cd "$(dirname "$0")/.."
 for f in supabase/migrations/*.sql; do
   name=$(basename "$f")
   echo "=== applying $name"
-  body=$(python3 -c "
+  # Pass the path as argv to a single-quoted Python program — never interpolate
+  # the filename into Python source (a crafted name would execute code here).
+  body=$(python3 -c '
 import json,sys
-sql=open('$f',encoding='utf-8').read()
-print(json.dumps({'query': sql}))")
+sql=open(sys.argv[1],encoding="utf-8").read()
+print(json.dumps({"query": sql}))' "$f")
   resp=$(curl -s --max-time 120 -X POST "$API" \
     -H "Authorization: Bearer $TOKEN" \
     -H "Content-Type: application/json" \

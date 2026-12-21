@@ -170,6 +170,8 @@ Deno.test("valid recovery ticket is consumed via CAS and returns the linked acco
         Promise.resolve(new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } }));
       if (url.includes("/rest/v1/account_recovery_tickets")) {
         if (method === "GET") {
+          // Ticket lookup is by SHA-256 digest of the presented ticket, never plaintext.
+          if (!url.includes("ticket_hash=eq.")) return json(null);
           return json({
             ticket_id: "a".repeat(48),
             account_id: "acc-ticket-1",
@@ -181,8 +183,12 @@ Deno.test("valid recovery ticket is consumed via CAS and returns the linked acco
         }
         if (method === "PATCH") {
           patchCalls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
-          return json([{ ticket_id: "a".repeat(48) }]);
+          return json([{ ticket_hash: "x".repeat(64) }]);
         }
+      }
+      // Live verified Telegram link must still exist for the ticket to redeem.
+      if (url.includes("/rest/v1/telegram_links")) {
+        return json({ account_id: "acc-ticket-1", telegram_user_id: 987654321, verified: true });
       }
       return json({ message: "stub" }, 500);
     }) as typeof fetch;

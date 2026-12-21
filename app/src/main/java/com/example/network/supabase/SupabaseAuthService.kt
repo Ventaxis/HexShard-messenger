@@ -562,16 +562,29 @@ object SupabaseAuthService {
 
             // Legacy profiles may predate key synchronization. Restore both required public
             // keys from this device's Keystore; private keys never leave the device.
+            // SECURITY: only publish when the served profile row is actually blank.
+            // Unconditionally PATCHing would clobber another device's published identity
+            // keys and invalidate every peer's pinned TOFU key.
             if (identityPubKey.isNotBlank() && signingPubKey.isNotBlank()) {
                 try {
-                    val profileKeys = JSONObject().apply {
-                        put("public_key", identityPubKey)
-                        put("signing_key", signingPubKey)
-                    }.toString().toRequestBody(SupabaseHttp.JSON_MEDIA)
-                    SupabaseHttp.request("$baseUrl/rest/v1/profiles?id=eq.$accountId", accessToken, anonKey)
-                        .patch(profileKeys).build().let {
-                            SupabaseHttp.client.newCall(it).execute().close()
-                        }
+                    val servedUrl = "$baseUrl/rest/v1/profiles?id=eq.$accountId&select=public_key,signing_key"
+                    val servedReq = SupabaseHttp.request(servedUrl, accessToken, anonKey).get().build()
+                    val servedBody = SupabaseHttp.client.newCall(servedReq).execute().use { it.body?.string().orEmpty() }
+                    val servedArr = try { org.json.JSONArray(servedBody) } catch (_: Exception) { null }
+                    val servedObj = servedArr?.optJSONObject(0)
+                    val servedPub = servedObj?.optString("public_key", "") ?: ""
+                    val servedSign = servedObj?.optString("signing_key", "") ?: ""
+                    val rowRead = servedObj != null
+                    if (rowRead && com.example.data.repository.UserRepository.shouldPublishIdentityKeys(servedPub, servedSign)) {
+                        val profileKeys = JSONObject().apply {
+                            put("public_key", identityPubKey)
+                            put("signing_key", signingPubKey)
+                        }.toString().toRequestBody(SupabaseHttp.JSON_MEDIA)
+                        SupabaseHttp.request("$baseUrl/rest/v1/profiles?id=eq.$accountId", accessToken, anonKey)
+                            .patch(profileKeys).build().let {
+                                SupabaseHttp.client.newCall(it).execute().close()
+                            }
+                    }
                 } catch (e: Exception) {
                     Timber.w(e, "Profile public-key repair deferred")
                 }

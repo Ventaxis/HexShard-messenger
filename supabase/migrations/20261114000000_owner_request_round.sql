@@ -75,6 +75,18 @@ BEGIN
                        WHERE conversation_id = p_conversation_id AND account_id = v_uid) THEN
         RAISE EXCEPTION 'not a member of this conversation' USING ERRCODE = '42501';
     END IF;
+    -- GROUP: only owner/admin may delete for everyone. DIRECT has two 'member'
+    -- rows by design and stays allowed for either participant.
+    IF EXISTS (
+        SELECT 1 FROM public.conversations
+        WHERE id = p_conversation_id AND type = 'GROUP'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM public.conversation_members
+        WHERE conversation_id = p_conversation_id AND account_id = v_uid
+          AND role IN ('owner', 'admin')
+    ) THEN
+        RAISE EXCEPTION 'only group owner or admin can delete for everyone' USING ERRCODE = '42501';
+    END IF;
     DELETE FROM public.messages WHERE conversation_id = p_conversation_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     DELETE FROM public.conversations WHERE id = p_conversation_id;
@@ -161,6 +173,12 @@ REVOKE ALL ON FUNCTION public.delete_conversation_for_both(TEXT) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.release_hex_number() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_public_hex_number(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.search_users_by_number(TEXT) FROM PUBLIC, anon;
+-- The two helpers below are referenced from RLS policies, so authenticated must
+-- keep EXECUTE; anon/PUBLIC must NOT (PostgreSQL grants EXECUTE to PUBLIC by default).
+REVOKE ALL ON FUNCTION public.is_conversation_member(TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_conversation_member(TEXT, UUID) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.get_active_device_keys(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_active_device_keys(UUID, TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.delete_conversation_for_me(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.clear_conversation_messages(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_conversation_for_both(TEXT) TO authenticated;

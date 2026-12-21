@@ -618,6 +618,13 @@ class UserRepository(
         val sign = try { E2ECryptoManager.getMySigningPublicKey(accountId) } catch (_: Exception) { null }
             ?: return@withContext false
         val served = fetchProfileKeysDirect(accountId)
+        // SECURITY: a failed/empty fetch (non-2xx, timeout, malformed JSON) returns
+        // null — it must NEVER be mistaken for "server has no keys" and clobber
+        // the published identity keys. Only a successful row read may decide.
+        if (served == null) {
+            Timber.w("ensureMyKeysPublished: profile key read failed; keeping existing keys untouched")
+            return@withContext false
+        }
         if (!shouldPublishIdentityKeys(served.first, served.second)) {
             // Server already holds keys for this account — never clobber them.
             return@withContext true
@@ -630,27 +637,28 @@ class UserRepository(
      * Direct profile-row key fetch for the self-heal check. getOrFetchUserPublicKey
      * cannot be reused here: it short-circuits to the LOCAL keystore key when asked
      * for the current user, which would always look "published".
+     * Returns null on any failure so callers cannot confuse an error with blank keys.
      */
-    private suspend fun fetchProfileKeysDirect(accountId: String): Pair<String, String> =
+    private suspend fun fetchProfileKeysDirect(accountId: String): Pair<String, String>? =
         withContext(Dispatchers.IO) {
             try {
                 val baseUrl = SupabaseConfig.getBaseUrl()
                 val anonKey = SupabaseConfig.getAnonKey(context)
-                if (anonKey.isBlank()) return@withContext "" to ""
+                if (anonKey.isBlank()) return@withContext null
                 val token = context?.let { SecurePrefsManager.getSupabaseAccessToken(it) } ?: ""
                 val url = "$baseUrl/rest/v1/profiles?id=eq.${encodeFilterValue(accountId)}&select=public_key,signing_key"
                 val req = SupabaseHttp.request(url, token.takeIf { it.isNotBlank() }, anonKey).get().build()
                 httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext "" to ""
-                    val body = resp.body?.string() ?: return@withContext "" to ""
+                    if (!resp.isSuccessful) return@withContext null
+                    val body = resp.body?.string() ?: return@withContext null
                     val arr = JSONArray(body)
-                    if (arr.length() == 0) return@withContext "" to ""
+                    if (arr.length() == 0) return@withContext null
                     val obj = arr.getJSONObject(0)
                     obj.optString("public_key", "") to obj.optString("signing_key", "")
                 }
             } catch (e: Exception) {
                 Timber.w(e, "fetchProfileKeysDirect failed for ${accountId.take(8)}")
-                "" to ""
+                null
             }
         }
 

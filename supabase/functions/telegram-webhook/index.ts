@@ -278,6 +278,13 @@ export async function handler(req: Request): Promise<Response> {
           .delete()
           .eq("telegram_user_id", telegramUserId)
           .eq("verified", true);
+        // SECURITY: invalidate any outstanding recovery ticket for this Telegram identity
+        // so a ticket minted before /unlink cannot be redeemed afterwards.
+        await supabase
+          .from("account_recovery_tickets")
+          .update({ is_used: true })
+          .eq("telegram_user_id", telegramUserId)
+          .eq("is_used", false);
         await sendTgMessage(
           "🔓 <b>Telegram отвязан</b> от аккаунта HexShard.\n\n" +
           "Восстановление через бота больше не работает. Привязать заново: HexShard → Настройки → «Открыть @HexShardBot»."
@@ -408,7 +415,10 @@ export async function handler(req: Request): Promise<Response> {
   // Owner fix 2026-11-15: sending the account ID of an ALREADY linked account used
   // to mint a fresh code every time, so «коды приходят постоянно» and the user could
   // never tell whether linking succeeded. The verified link is authoritative.
-  if (isUuidTest(tokenParam)) {
+  // SECURITY: apply the guard to BOTH token forms. A hex challenge id resolves to
+  // an account_id just like a UUID does; skipping it let an already-linked account
+  // be re-minted a code through its challenge id.
+  if (isUuidTest(tokenParam) || /^[a-f0-9]{24,64}$/i.test(tokenParam)) {
     const nowMs = Date.now();
     const probes = (uuidProbeTimes.get(String(telegramUserId)) ?? [])
       .filter((t) => nowMs - t < UUID_PROBE_WINDOW_MS);
@@ -421,40 +431,52 @@ export async function handler(req: Request): Promise<Response> {
     probes.push(nowMs);
     uuidProbeTimes.set(String(telegramUserId), probes);
 
-    const { data: linkByAccount } = await supabase
-      .from("telegram_links")
-      .select("*")
-      .eq("account_id", tokenParam)
-      .eq("verified", true)
-      .maybeSingle();
-    if (linkByAccount) {
-      if (String(linkByAccount.telegram_user_id) === String(telegramUserId)) {
+    // Resolve the account this token refers to (UUID directly, hex via challenge row).
+    let guardAccountId = isUuidTest(tokenParam) ? tokenParam : "";
+    if (!guardAccountId) {
+      const { data: tokenChallenge } = await supabase
+        .from("telegram_challenges")
+        .select("account_id")
+        .eq("challenge_id", tokenParam)
+        .maybeSingle();
+      if (tokenChallenge?.account_id) guardAccountId = String(tokenChallenge.account_id);
+    }
+    if (guardAccountId) {
+      const { data: linkByAccount } = await supabase
+        .from("telegram_links")
+        .select("*")
+        .eq("account_id", guardAccountId)
+        .eq("verified", true)
+        .maybeSingle();
+      if (linkByAccount) {
+        if (String(linkByAccount.telegram_user_id) === String(telegramUserId)) {
+          await sendTgMessage(
+            "✅ Этот аккаунт HexShard <b>уже привязан</b> именно к этому Telegram.\n\n" +
+            "Новый код не нужен — всё работает. Проверить: /status",
+            mainMenuKeyboard
+          );
+        } else {
+          await sendTgMessage(
+            "⛔️ Этот аккаунт HexShard уже привязан к <b>другому Telegram</b>.\n\n" +
+            "Если это твой аккаунт — отвяжи его в том Telegram (/unlink) и попробуй снова."
+          );
+        }
+        return new Response("OK", { status: 200 });
+      }
+      const { data: linkByTelegram } = await supabase
+        .from("telegram_links")
+        .select("*")
+        .eq("telegram_user_id", telegramUserId)
+        .eq("verified", true)
+        .maybeSingle();
+      if (linkByTelegram) {
         await sendTgMessage(
-          "✅ Этот аккаунт HexShard <b>уже привязан</b> именно к этому Telegram.\n\n" +
-          "Новый код не нужен — всё работает. Проверить: /status",
+          "ℹ️ Этот Telegram <b>уже привязан</b> к другому аккаунту HexShard.\n\n" +
+          "Один Telegram = один аккаунт. Чтобы привязать другой аккаунт — сначала /unlink.",
           mainMenuKeyboard
         );
-      } else {
-        await sendTgMessage(
-          "⛔️ Этот аккаунт HexShard уже привязан к <b>другому Telegram</b>.\n\n" +
-          "Если это твой аккаунт — отвяжи его в том Telegram (/unlink) и попробуй снова."
-        );
+        return new Response("OK", { status: 200 });
       }
-      return new Response("OK", { status: 200 });
-    }
-    const { data: linkByTelegram } = await supabase
-      .from("telegram_links")
-      .select("*")
-      .eq("telegram_user_id", telegramUserId)
-      .eq("verified", true)
-      .maybeSingle();
-    if (linkByTelegram) {
-      await sendTgMessage(
-        "ℹ️ Этот Telegram <b>уже привязан</b> к другому аккаунту HexShard.\n\n" +
-        "Один Telegram = один аккаунт. Чтобы привязать другой аккаунт — сначала /unlink.",
-        mainMenuKeyboard
-      );
-      return new Response("OK", { status: 200 });
     }
   }
 

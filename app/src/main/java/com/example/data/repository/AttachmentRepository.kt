@@ -24,7 +24,6 @@ import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -213,13 +212,13 @@ class AttachmentRepository(
         val sharedSecret = if (isSelf) {
             E2ECryptoManager.deriveSelfStorageSecret(currentUserId)
         } else {
-            // Owner report 2026-11-15 («Не удалось загрузить медиа (DECRYPT)» on the
-            // receiver): attachments encrypted to the PINNED key became undecryptable
-            // whenever the recipient reinstalled (fresh keypair on the server, stale
-            // pin on the sender) — messages kept working because message outbound
-            // selects the SERVED key first. Align attachment upload with
-            // CryptoTrustPolicy.outboundKey: served-first, pin as fallback.
+            // SECURITY: encrypt to the PINNED identity key (TOFU); the served key is
+            // only a first-contact fallback. A changed served key must never redirect
+            // attachment uploads to an attacker key.
             val trusted = userRepository.getTrustedUserPublicKey(recipientId)
+            if (trusted != null && trusted.keyChanged) {
+                Timber.w("SECURITY: recipient $recipientId key changed vs pinned key; keeping pinned key for attachment upload")
+            }
             val recPubKey = com.example.crypto.CryptoTrustPolicy.outboundKey(trusted?.key, trusted?.pinnedKey)
             if (recPubKey == null) {
                 Timber.w("Recipient public key not found for $logLabel upload")
@@ -592,14 +591,22 @@ class AttachmentRepository(
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
 
-            CipherInputStream(fileIn, cipher).use { cipherIn ->
-                FileOutputStream(tempDecFile).use { decOut ->
-                    val buf = ByteArray(32 * 1024)
-                    var readBytes: Int
-                    while (cipherIn.read(buf).also { readBytes = it } != -1) {
-                        decOut.write(buf, 0, readBytes)
-                    }
-                }
+            // SECURITY: decrypt the whole file with cipher.update() and call
+            // cipher.doFinal() explicitly. CipherInputStream may swallow
+            // AEADBadTagException during GCM finalization, which would make a
+            // tampered attachment look valid. doFinal() always throws on a bad tag.
+            val plain = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(32 * 1024)
+            var readBytes: Int
+            while (fileIn.read(buf).also { readBytes = it } != -1) {
+                val out = cipher.update(buf, 0, readBytes)
+                if (out != null && out.isNotEmpty()) plain.write(out)
+            }
+            val tail = cipher.doFinal()
+            if (tail != null && tail.isNotEmpty()) plain.write(tail)
+
+            FileOutputStream(tempDecFile).use { decOut ->
+                decOut.write(plain.toByteArray())
             }
             return tempDecFile.exists() && tempDecFile.length() > 0
         }

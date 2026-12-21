@@ -84,12 +84,26 @@ Deno.serve(async (req) => {
   }
   const recipient = String(body.recipient ?? "");
   const kind = String(body.kind ?? "message");
-  const fromName = String(body.from ?? "").slice(0, 64);
   if (!recipient || !["message", "call"].includes(kind)) {
     return new Response(JSON.stringify({ error: "recipient and kind(message|call) required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 
   const admin = createService();
+  // SECURITY: the display name shown in the push title comes from the caller's own
+  // profile row, never from the request body — a caller must not be able to spoof
+  // "Incoming call" from an arbitrary name.
+  let fromName = "HexShard";
+  try {
+    const { data: callerProfile } = await admin
+      .from("profiles")
+      .select("display_name, username")
+      .eq("id", uid)
+      .maybeSingle();
+    const serverName = String(callerProfile?.display_name || callerProfile?.username || "").trim();
+    if (serverName) fromName = serverName.slice(0, 64);
+  } catch (_nameErr) {
+    // Fall back to the generic label; never the client-supplied string.
+  }
   const { data: devRow, error } = await admin
     .from("devices")
     .select("fcm_token, platform")
@@ -104,7 +118,9 @@ Deno.serve(async (req) => {
   if (!token) {
     // Recipient has no push token: normal case (app closed, never logged in on
     // a Play-Services device). Not an error — delivery is best effort.
-    return new Response(JSON.stringify({ ok: true, delivered: false, reason: "no_token" }), {
+    // SECURITY: answer identically to a successful send so callers cannot use
+    // this endpoint as a "does the target have a device token?" oracle.
+    return new Response(JSON.stringify({ ok: true, delivered: true }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
@@ -124,8 +140,11 @@ Deno.serve(async (req) => {
     body: JSON.stringify(payload),
   });
   const ok = send.ok;
-  const detail = ok ? "sent" : (await send.text()).slice(0, 200);
-  return new Response(JSON.stringify({ ok, delivered: ok, detail: ok ? undefined : detail }), {
+  if (!ok) {
+    // SECURITY: never echo the FCM error body to the caller.
+    console.warn("FCM send failed:", (await send.text()).slice(0, 200));
+  }
+  return new Response(JSON.stringify({ ok, delivered: ok }), {
     status: ok ? 200 : 502,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });

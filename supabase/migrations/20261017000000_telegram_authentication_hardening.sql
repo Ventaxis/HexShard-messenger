@@ -51,15 +51,14 @@ CREATE INDEX IF NOT EXISTS idx_telegram_challenges_tg_user ON public.telegram_ch
 -- Enable RLS
 ALTER TABLE public.telegram_challenges ENABLE ROW LEVEL SECURITY;
 
--- SELECT policy: Authenticated users can view their own challenges
+-- SECURITY: clients must not read telegram_challenges at all. The row carries
+-- code_hash = sha256(6-digit code); SELECT access would let an owner brute-force
+-- the code offline (900k hashes) and bind a victim Telegram account via
+-- verify-telegram. Only the service role (edge functions) touches this table.
 DROP POLICY IF EXISTS "Users can read their active challenges" ON public.telegram_challenges;
-CREATE POLICY "Users can read their active challenges"
-    ON public.telegram_challenges FOR SELECT
-    TO authenticated
-    USING (account_id = auth.uid());
+REVOKE ALL ON public.telegram_challenges FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.telegram_challenges TO service_role;
 
 -- Grants
 GRANT SELECT ON public.telegram_links TO authenticated;
-GRANT SELECT ON public.telegram_challenges TO authenticated;
 GRANT ALL ON public.telegram_links TO service_role;
-GRANT ALL ON public.telegram_challenges TO service_role;
