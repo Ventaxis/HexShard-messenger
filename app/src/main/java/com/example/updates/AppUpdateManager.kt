@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -30,6 +31,7 @@ data class AppUpdate(
 /** Official GitHub APK updates; Android remains the final signature authority. */
 object AppUpdateManager {
     private const val RELEASES_API = "https://api.github.com/repos/Ventaxis/HexShard-messenger/releases/latest"
+    private const val API_HOST = "api.github.com"
     private const val RELEASE_HOST = "github.com"
     private val allowedReleaseHosts = setOf(RELEASE_HOST, "release-assets.githubusercontent.com", "objects.githubusercontent.com")
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
@@ -45,6 +47,20 @@ object AppUpdateManager {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        // NV-06: validate every hop (including redirect targets) with OkHttp's own
+        // URL parser — never with android.net.Uri, which parses authorities
+        // differently and could disagree with the host actually contacted.
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val url = request.url
+            val host = url.host
+            val allowed = url.isHttps && (
+                host in allowedReleaseHosts ||
+                    (host == API_HOST && url.encodedPath.startsWith("/repos/Ventaxis/HexShard-messenger/releases/"))
+                )
+            require(allowed) { "Источник обновления не является официальным HTTPS-релизом" }
+            chain.proceed(request)
+        }
         .build()
 
     suspend fun checkForUpdate(): Result<AppUpdate?> = withContext(Dispatchers.IO) {
@@ -184,9 +200,10 @@ object AppUpdateManager {
     }
 
     private fun requireOfficialUrl(url: String) {
-        val uri = android.net.Uri.parse(url)
-        require(uri.scheme == "https" && uri.host in allowedReleaseHosts &&
-            (uri.host != RELEASE_HOST || uri.path?.startsWith("/Ventaxis/HexShard-messenger/releases/download/") == true)) {
+        // NV-06: parse with the SAME parser OkHttp will use to fetch the URL.
+        val parsed = url.toHttpUrlOrNull()
+        require(parsed != null && parsed.isHttps && parsed.host in allowedReleaseHosts &&
+            (parsed.host != RELEASE_HOST || parsed.encodedPath.startsWith("/Ventaxis/HexShard-messenger/releases/download/"))) {
             "Источник обновления не является официальным HTTPS-релизом"
         }
     }

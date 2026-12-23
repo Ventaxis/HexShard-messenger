@@ -378,15 +378,40 @@ export async function handler(req: Request): Promise<Response> {
 
     // Body size guard: multi-MB payloads (oversized base64 images) must fail with a
     // clear, diagnosable code instead of an opaque gateway rejection.
+    // H3-05: Content-Length is advisory (absent for chunked bodies), so enforce the
+    // byte cap while reading the request stream itself.
+    const MAX_BODY_BYTES = 6_000_000;
     const contentLength = Number(req.headers.get("content-length") ?? 0);
-    if (contentLength > 6_000_000) {
+    if (contentLength > MAX_BODY_BYTES) {
       return errJson(413, "AI_PAYLOAD_TOO_LARGE", "Request payload too large. Crop or compress the image and try again.", { content_length: contentLength });
     }
 
-    // Payload
+    // Payload (bounded stream read)
     let payload: any;
     try {
-      payload = await req.json();
+      const reader = req.body?.getReader();
+      if (!reader) throw new Error("empty body");
+      let total = 0;
+      const chunks: Uint8Array[] = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_BODY_BYTES) {
+            try { await reader.cancel(); } catch (_cancelErr) { /* ignore */ }
+            return errJson(413, "AI_PAYLOAD_TOO_LARGE", "Request payload too large. Crop or compress the image and try again.", { content_length: total });
+          }
+          chunks.push(value);
+        }
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      payload = JSON.parse(new TextDecoder().decode(bytes));
     } catch (_e) {
       return new Response(
         JSON.stringify({ error: "Invalid JSON request payload", code: "AI_INVALID_REQUEST", message: "Invalid JSON request payload" }),
@@ -424,6 +449,14 @@ ${overrides.extraInstructions}`
     if (rawMessages.length === 0) rawMessages.push({ role: "user", text: "Hello" });
 
     const contextBudget = rawMessages.slice(-10);
+    const MAX_IMAGE_BASE64_CHARS = 4_000_000;
+    const oversizedImage = contextBudget.some((m: any) => {
+      const img = m.image ?? m.image_base64 ?? m.data;
+      return typeof img === "string" && img.length > MAX_IMAGE_BASE64_CHARS;
+    });
+    if (oversizedImage) {
+      return errJson(413, "AI_PAYLOAD_TOO_LARGE", "Image payload too large. Crop or compress the image and try again.");
+    }
     const hasImage = contextBudget.some((m: any) => {
       const img = m.image ?? m.image_base64 ?? m.data;
       return img && typeof img === "string" && img.length > 20;
@@ -436,7 +469,9 @@ ${overrides.extraInstructions}`
         if (textVal) parts.push({ text: textVal });
         const imgData = msg.image ?? msg.image_base64 ?? msg.data;
         if (imgData && typeof imgData === "string" && imgData.length > 20) {
-          const mime = msg.mime_type ?? msg.mimeType ?? "image/jpeg";
+          // H3-05: never interpolate an arbitrary mime_type into the data URL.
+          const rawMime = String(msg.mime_type ?? msg.mimeType ?? "image/jpeg").toLowerCase().trim();
+          const mime = /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(rawMime) ? rawMime : "image/jpeg";
           parts.push({ image_url: { url: `data:${mime};base64,${imgData}` } });
         }
         if (parts.length === 0) return null;
