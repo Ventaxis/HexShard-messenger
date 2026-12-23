@@ -45,30 +45,35 @@ class HexShardApplication : Application() {
     }
 
     private fun logCrashLocally(exception: Throwable) {
+        // CODE-111: persist a minimal, non-sensitive crash marker for support.
+        try {
+            val file = java.io.File(filesDir, "crash_last.txt")
+            file.writeText("${System.currentTimeMillis()} ${exception.javaClass.name}\n")
+        } catch (_: Exception) {
+            // best-effort only
+        }
         Timber.e("Local crash logged: ${exception.javaClass.simpleName} - ${exception.message}")
     }
 }
 
-// Release build tree - no verbose logging
+// Release build tree — warnings/errors only, with sensitive values redacted.
 private class ProductionTree : Timber.Tree() {
     private val SENSITIVE_PATTERNS = listOf(
         Regex("phone['\"]?\\s*[:=]\\s*['\"]?([\\d+]+)") to "PHONE",
         Regex("user[Ii]d['\"]?\\s*[:=]\\s*['\"]?([a-zA-Z0-9]+)") to "USER_ID",
         Regex("token['\"]?\\s*[:=]\\s*['\"]?([a-zA-Z0-9_-]+)") to "TOKEN"
     )
-    
+
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+        if (priority < Log.WARN) return
         var cleanMessage = message
-        
-        // Redact sensitive data
         for ((pattern, replacement) in SENSITIVE_PATTERNS) {
             cleanMessage = cleanMessage.replace(pattern, replacement)
         }
-        
-        // Only log errors and warnings in production
-        if (priority >= Log.WARN) {
-            // Production warning/error log
-        }
+        // CODE-111: actually emit warning/error logs in production (previously the
+        // block was empty, so release builds had no diagnostics at all).
+        val suffix = t?.let { " (${it.javaClass.simpleName})" } ?: ""
+        android.util.Log.println(priority, "HexShard/${tag ?: "app"}", cleanMessage + suffix)
     }
 }
 

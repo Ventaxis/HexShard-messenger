@@ -298,6 +298,10 @@ class ChatViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             _searchResults.value = _searchResults.value.copy(isSearching = true)
 
+            // CODE-112: debounce BEFORE any query. Local LIKE scans previously ran
+            // on every keystroke; waiting 250 ms keeps only the last query per burst.
+            delay(250)
+
             // Local searches
             val matchedChats = repository.searchChats(query)
             val matchedMessages = repository.searchMessages(query)
@@ -307,8 +311,7 @@ class ChatViewModel @Inject constructor(
                 messages = matchedMessages
             )
 
-            // Debounced remote user search
-            delay(250)
+            // Remote user search
             val matchedUsers = try {
                 repository.searchUsers(query)
             } catch (_: Exception) {
