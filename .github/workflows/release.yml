@@ -27,6 +27,15 @@ jobs:
       - name: Accept SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      # CODE-010: a release must never ship without the same test gate as PR builds.
+      - name: Set up Deno (edge function tests)
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Run edge function tests
+        run: deno test -A supabase/functions/_tests/
+
       # BuildConfig reads SUPABASE_URL / SUPABASE_ANON_KEY from .env (secrets plugin).
       - name: Create .env
         run: |
@@ -40,6 +49,9 @@ jobs:
 
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --console=plain
 
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace --console=plain

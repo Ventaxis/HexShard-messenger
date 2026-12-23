@@ -206,7 +206,10 @@ fun SettingsScreen(
             isUploadingBg = true
             scope.launch {
                 try {
-                    val validation = com.example.data.repository.ProfileBackgroundManager.validateUri(context, uri)
+                    // CODE-102: file validation reads up to 20 MiB — never on Main.
+                    val validation = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.example.data.repository.ProfileBackgroundManager.validateUri(context, uri)
+                    }
                     if (validation is com.example.data.repository.BackgroundValidationResult.Error) {
                         isUploadingBg = false
                         val msg = when (validation.reason) {
@@ -386,7 +389,10 @@ fun SettingsScreen(
             if (currentUserId.isNotBlank() && token.isNotBlank()) {
                 scope.launch {
                     try {
-                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        // CODE-102: read/upload the avatar off the Main thread.
+                        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        }
                         if (bytes != null && bytes.isNotEmpty()) {
                             val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
                             val publicUrl = com.example.data.repository.ProfileRepository(context).uploadAvatar(

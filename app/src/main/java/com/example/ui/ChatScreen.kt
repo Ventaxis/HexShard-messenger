@@ -146,10 +146,9 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
     val bg = if (isDark) DarkBg else LightBg
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain
 
-    LaunchedEffect(Unit) {
-        viewModel.onAccountChanged()
-    }
-
+    // NOTE: onAccountChanged() runs once per screen entry from the LaunchedEffect
+    // above (with virtual-number state); a duplicate call here previously caused
+    // two parallel startup sync passes and realtime restarts (CODE-104).
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.example.data.PeerAvatarStore.init(context)
     }

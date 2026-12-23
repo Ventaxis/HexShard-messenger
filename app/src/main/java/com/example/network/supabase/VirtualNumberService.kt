@@ -183,6 +183,12 @@ object VirtualNumberService {
                 return@withContext VirtualNumberReservationResult.Error("Превышен лимит запросов. Попробуйте позже.")
             }
 
+            // CODE-005: P0002 = the pool has no numbers left. Check it BEFORE the
+            // generic 404/visual branch so users see "no numbers", not "service down".
+            if (body.contains("P0002")) {
+                return@withContext VirtualNumberReservationResult.Error("Свободных номеров пока нет. Попробуйте позже.")
+            }
+
             // Reservation and activation are authoritative server operations. Never report
             // a local candidate as reserved while the canonical RPC is unavailable.
             if (code == 404 || body.contains("schema cache") || body.contains("PGRST202")) {

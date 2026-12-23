@@ -106,14 +106,30 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Owner request: avatars visible everywhere and immediately. Resolves the
-     *  peer profile once and caches the URL for every UI surface. */
+     *  peer profile once and caches the URL for every UI surface.
+     *  CODE-103: guard against re-running the 3-endpoint lookup for the same peer
+     *  on every chats emission — in-flight requests are skipped and peers that
+     *  resolved to no avatar are remembered for this process. */
+    private val avatarRefreshInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val avatarRefreshResolvedEmpty = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     fun refreshPeerAvatars(chats: List<ChatEntity>, appContext: android.content.Context) {
         viewModelScope.launch {
             for (chat in chats.filter { !it.isSavedMessages && !it.isAiAssistant && it.recipientId.isNotBlank() }) {
-                if (com.example.data.PeerAvatarStore.get(chat.recipientId) != null) continue
-                val profile = resolvePeerProfile(chat) ?: continue
-                profile.avatarUrl?.let {
-                    com.example.data.PeerAvatarStore.put(appContext, chat.recipientId, it)
+                val peerId = chat.recipientId
+                if (com.example.data.PeerAvatarStore.get(peerId) != null) continue
+                if (peerId in avatarRefreshResolvedEmpty) continue
+                if (!avatarRefreshInFlight.add(peerId)) continue
+                try {
+                    val profile = resolvePeerProfile(chat)
+                    val avatar = profile?.avatarUrl?.takeIf { it.isNotBlank() }
+                    if (avatar != null) {
+                        com.example.data.PeerAvatarStore.put(appContext, peerId, avatar)
+                    } else {
+                        avatarRefreshResolvedEmpty.add(peerId)
+                    }
+                } finally {
+                    avatarRefreshInFlight.remove(peerId)
                 }
             }
         }
@@ -433,7 +449,10 @@ class ChatViewModel @Inject constructor(
                 val isAiChat = chat.isAiAssistant
 
                 val imageBytes = if (isAiChat && type == "image") {
-                    compressImageForAi(context, uri)
+                    // CODE-102: decode/downscale/re-encode happens off the Main thread.
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        compressImageForAi(context, uri)
+                    }
                 } else null
                 val mimeType = if (isAiChat && imageBytes != null) "image/jpeg" else null
                 if (isAiChat && type == "image" && imageBytes == null) {

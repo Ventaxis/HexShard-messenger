@@ -230,8 +230,13 @@ open class ChatRepository(
         }
         conversationRepository.refreshAccount()
         if (uid.isNotBlank()) {
-            syncManager.stopRealtimeSync()
-            syncManager.startRealtimeSync()
+            // CODE-104: do not tear down and rebuild the realtime connection when
+            // the same account is already syncing (onAccountChanged is called from
+            // several startup effects). startRealtimeSync() self-guards on re-entry
+            // and only triggers a catch-up pass.
+            if (!syncManager.isRealtimeStarted()) {
+                syncManager.startRealtimeSync()
+            }
         } else {
             syncManager.stopRealtimeSync()
         }

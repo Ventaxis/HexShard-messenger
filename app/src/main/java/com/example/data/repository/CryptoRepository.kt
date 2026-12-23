@@ -159,7 +159,8 @@ class CryptoRepository(
         base64Payload: String,
         base64Signature: String?,
         envelopeSenderId: String = senderId,
-        envelopeRecipientId: String = recipientId
+        envelopeRecipientId: String = recipientId,
+        signatureUserId: String? = null
     ): DecryptedResult {
         E2ECryptoManager.generateKeyPairIfNeeded(recipientId)
 
@@ -233,38 +234,54 @@ class CryptoRepository(
             )
 
         // Signature verification (TOFU-guarded signing key, fail-closed for peers).
+        // CODE-004: for this account's own outbound messages synced from another
+        // device, the crypto peer is the recipient, but the signer is US. Verify
+        // with our own signing key instead of the peer's key.
         var signatureValid = false
         val signaturePresent = !base64Signature.isNullOrBlank()
+        val signerId = signatureUserId ?: senderId
         if (signaturePresent && !isSelf) {
             try {
-                val trustedSign = userRepository.getTrustedUserSigningKey(senderId)
-                val senderSigningKey = trustedSign?.pinnedKey ?: trustedSign?.key
-                if (trustedSign?.keyChanged == true) senderKeyChanged = true
-                if (senderSigningKey != null) {
-                    val canonicalEnvelope = createCanonicalEnvelope(
-                        protocolVersion = if (isV3) 3 else 2,
-                        conversationId = conversationId,
-                        messageId = idempotencyKey,
-                        senderId = envelopeSenderId,
-                        recipientId = envelopeRecipientId,
-                        idempotencyKey = idempotencyKey,
-                        payloadBytes = combinedBytes
-                    )
-                    val sigBytes = Base64.getDecoder().decode(base64Signature)
-                    signatureValid = E2ECryptoManager.verifySignature(canonicalEnvelope, sigBytes, senderSigningKey)
-                    // Rotation: a signature that fails against the PINNED signing key may
-                    // legitimately verify under the peer's NEW signing key. Verify there
-                    // too — senderKeyChanged still keeps the rotation warning visible,
-                    // but the message no longer renders as a withheld security alert.
-                    if (!signatureValid && trustedSign?.keyChanged == true && trustedSign.key != null) {
-                        signatureValid = E2ECryptoManager.verifySignature(canonicalEnvelope, sigBytes, trustedSign.key)
-                        signatureUsedServedKey = signatureValid
+                val canonicalEnvelope = createCanonicalEnvelope(
+                    protocolVersion = if (isV3) 3 else 2,
+                    conversationId = conversationId,
+                    messageId = idempotencyKey,
+                    senderId = envelopeSenderId,
+                    recipientId = envelopeRecipientId,
+                    idempotencyKey = idempotencyKey,
+                    payloadBytes = combinedBytes
+                )
+                val sigBytes = Base64.getDecoder().decode(base64Signature)
+                if (signerId == recipientId) {
+                    // Own message signed on another device with our hardware key.
+                    val ownSigningKey = try {
+                        E2ECryptoManager.getMySigningPublicKey(recipientId)
+                    } catch (_: Exception) { null }
+                    if (ownSigningKey != null) {
+                        signatureValid = E2ECryptoManager.verifySignature(canonicalEnvelope, sigBytes, ownSigningKey)
+                    } else {
+                        Timber.w("Own signing key unavailable for outbound sync verification")
                     }
                 } else {
-                    Timber.w("Sender signing key unavailable for verification: $senderId")
+                    val trustedSign = userRepository.getTrustedUserSigningKey(signerId)
+                    val senderSigningKey = trustedSign?.pinnedKey ?: trustedSign?.key
+                    if (trustedSign?.keyChanged == true) senderKeyChanged = true
+                    if (senderSigningKey != null) {
+                        signatureValid = E2ECryptoManager.verifySignature(canonicalEnvelope, sigBytes, senderSigningKey)
+                        // Rotation: a signature that fails against the PINNED signing key may
+                        // legitimately verify under the peer's NEW signing key. Verify there
+                        // too — senderKeyChanged still keeps the rotation warning visible,
+                        // but the message no longer renders as a withheld security alert.
+                        if (!signatureValid && trustedSign?.keyChanged == true && trustedSign.key != null) {
+                            signatureValid = E2ECryptoManager.verifySignature(canonicalEnvelope, sigBytes, trustedSign.key)
+                            signatureUsedServedKey = signatureValid
+                        }
+                    } else {
+                        Timber.w("Sender signing key unavailable for verification: $signerId")
+                    }
                 }
             } catch (e: Exception) {
-                Timber.w(e, "Signature verification failed for sender $senderId")
+                Timber.w(e, "Signature verification failed for sender $signerId")
             }
         } else if (isSelf) {
             signatureValid = true

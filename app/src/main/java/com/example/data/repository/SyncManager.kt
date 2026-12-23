@@ -42,6 +42,8 @@ class SyncManager(
     @Volatile
     private var realtimeStarted = false
 
+    fun isRealtimeStarted(): Boolean = realtimeStarted
+
     // Identity-key self-heal runs once per SyncManager session: it covers
     // accounts registered with blank published keys (Keystore glitch during
     // signUp) that would otherwise strand every peer send in WAITING_FOR_PEER_KEY.
@@ -553,7 +555,10 @@ class SyncManager(
                 // server-side at send time; for this account's own outbound messages
                 // (sender == me) the crypto peer and the envelope pair are reversed.
                 envelopeSenderId = if (record.isOutboundFromAnotherDevice) currentUserId else record.sender,
-                envelopeRecipientId = if (record.isOutboundFromAnotherDevice) record.recipient else currentUserId
+                envelopeRecipientId = if (record.isOutboundFromAnotherDevice) record.recipient else currentUserId,
+                // CODE-004: own messages synced from another device are signed by US,
+                // not by the peer whose key established the ECDH shared secret.
+                signatureUserId = if (record.isOutboundFromAnotherDevice) currentUserId else null
             )
 
             isDecryptionError = decryptedResult.trustStatus == DecryptionTrustStatus.CORRUPT_PAYLOAD ||
