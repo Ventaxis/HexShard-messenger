@@ -63,7 +63,9 @@ fun SettingsScreen(
     onNavigateToPrivacy: () -> Unit,
     onNavigateToTerms: () -> Unit,
     onLogout: () -> Unit = {},
-    onDeleteAccount: () -> Unit = {}
+    onDeleteAccount: () -> Unit = {},
+    onTriggerCatchUpSync: () -> Unit = {},
+    onCreateDirectConversation: suspend (String, String) -> Result<com.example.data.database.ChatEntity>? = { _, _ -> null }
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
@@ -627,9 +629,8 @@ fun SettingsScreen(
                                         )
                                         if (res.isSuccess) {
                                             backupStatusMessage = if (isRu) "Ключи восстановлены! Запускаю синхронизацию..." else "Keys restored successfully! Triggering sync..."
-                                            val db = com.example.data.database.AppDatabase.getDatabase(context)
-                                            val repo = com.example.data.database.ChatRepository(db.chatDao(), context)
-                                            repo.syncManager.triggerCatchUpSync()
+                                            // CODE-101: reuse the shared SyncManager, do not build a second one.
+                                            onTriggerCatchUpSync()
                                         } else {
                                             backupStatusMessage = if (isRu) "Не удалось восстановить: ${res.exceptionOrNull()?.message}" else "Restore failed: ${res.exceptionOrNull()?.message}"
                                         }
@@ -1616,10 +1617,9 @@ fun SettingsScreen(
                                     userRepo.registerVerifiedPeerKey(p.userId, p.publicKey)
                                     // A registered key alone is invisible to the user: the contact
                                     // must also become a conversation, or the toast is a lie.
-                                    val db = AppDatabase.getDatabase(context)
-                                    val chatRepo = ChatRepository(db.chatDao(), context)
-                                    val result = chatRepo.getOrCreateDirectConversation(p.userId, p.displayName.ifBlank { p.username })
-                                    if (result.isSuccess) {
+                                    // CODE-101: use the shared repository (no extra SyncManager).
+                                    val result = onCreateDirectConversation(p.userId, p.displayName.ifBlank { p.username })
+                                    if (result?.isSuccess == true) {
                                         Toast.makeText(context, if (isRu) "Контакт добавлен" else "Contact added", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(context, if (isRu) "Контакт добавлен, но чат создать не удалось" else "Contact added, but the chat could not be created", Toast.LENGTH_SHORT).show()

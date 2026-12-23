@@ -57,6 +57,17 @@ class ChatViewModel @Inject constructor(
     private val aiAssistantService: AiAssistantService
 ) : ViewModel() {
 
+    /**
+     * CODE-101: SettingsScreen used to construct its own ChatRepository/SyncManager,
+     * leaking a second realtime connection. It now routes through the shared instance.
+     */
+    fun triggerCatchUpSync() {
+        repository.syncManager.triggerCatchUpSync()
+    }
+
+    suspend fun createDirectConversation(peerId: String, title: String): Result<ChatEntity> =
+        repository.getOrCreateDirectConversation(peerId, title)
+
     private val _selectedChatId = MutableStateFlow<Int?>(null)
     val selectedChatId: StateFlow<Int?> = _selectedChatId.asStateFlow()
 

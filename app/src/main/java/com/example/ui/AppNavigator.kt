@@ -110,7 +110,9 @@ fun AppNavigator(viewModel: ChatViewModel) {
                             android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_LONG).show()
                         }
                     )
-                }
+                },
+                onTriggerCatchUpSync = { viewModel.triggerCatchUpSync() },
+                onCreateDirectConversation = { uid, title -> viewModel.createDirectConversation(uid, title) }
             )
         }
         composable(
