@@ -179,9 +179,23 @@ REVOKE ALL ON FUNCTION public.is_conversation_member(TEXT, UUID) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.is_conversation_member(TEXT, UUID) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.get_active_device_keys(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_active_device_keys(UUID, TEXT) TO authenticated, service_role;
+-- Defense in depth for older installs that may not have applied the later
+-- telegram-authentication hardening migration yet.
+DROP POLICY IF EXISTS "Users can read their active challenges" ON public.telegram_challenges;
+REVOKE ALL ON public.telegram_challenges FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.telegram_challenges TO service_role;
 GRANT EXECUTE ON FUNCTION public.delete_conversation_for_me(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.clear_conversation_messages(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_conversation_for_both(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.release_hex_number() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_public_hex_number(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.search_users_by_number(TEXT) TO authenticated;
+
+-- Profiles contain private fields (DOB, bio, presence, status, etc.). Keep the
+-- existing broad row policy only for authenticated users but restrict table
+-- SELECT to the public profile projection required by current clients.
+REVOKE SELECT ON TABLE public.profiles FROM anon, authenticated;
+GRANT SELECT (id, username, normalized_username, display_name, avatar_url, avatar_path,
+              profile_background_path, profile_background_type, hex_number, public_key,
+              signing_key, status, last_seen, is_online, bio)
+ON TABLE public.profiles TO authenticated;

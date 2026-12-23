@@ -99,7 +99,7 @@ class MessageRepository(
         if (token.isNotBlank() && chat.conversationId.isNotBlank()) {
             backgroundScope.launch {
                 try {
-                    // Server expects the per-conversation message sequence, not wall-clock millis
+                    // Server expects per-conversation sequence, not wall-clock millis.
                     val maxSeq = chatDao.getMaxSequenceForConversation(chat.conversationId, accountId) ?: 0L
                     val payload = JSONObject().apply {
                         put("p_conversation_id", chat.conversationId)
@@ -113,6 +113,17 @@ class MessageRepository(
                         payload.toString()
                     ).build()
                     SupabaseHttp.client.newCall(req).execute().close()
+                    // Keep per-message status in sync too; the server policy permits
+                    // recipients to update status only, and the trigger protects content.
+                    val readBody = JSONObject().put("status", "read").toString()
+                    val readReq = SupabaseHttp.jsonRequest(
+                        "$baseUrl/rest/v1/messages?conversation_id=eq.${java.net.URLEncoder.encode(chat.conversationId, "UTF-8")}&sender_id=neq.$accountId&sequence=lte.$maxSeq",
+                        token,
+                        anonKey,
+                        "PATCH",
+                        readBody
+                    ).header("Prefer", "return=minimal").build()
+                    SupabaseHttp.client.newCall(readReq).execute().close()
                 } catch (e: Exception) {
                     Timber.w(e, "markAllAsRead server RPC failed")
                 }
@@ -242,7 +253,9 @@ class MessageRepository(
         }
 
         if (remoteSuccess) {
-            chatDao.deleteMessage(messageId, accountId)
+            // Remove the durable outbox row in the same Room transaction as the
+            // local message; otherwise a pending send can resurrect after deletion.
+            chatDao.deleteMessageAndOutbox(messageId, accountId, msg.idempotencyKey)
             true
         } else {
             Timber.w("Refusing to delete local message without verified server deletion")

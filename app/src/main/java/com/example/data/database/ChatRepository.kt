@@ -326,6 +326,8 @@ open class ChatRepository(
 
     suspend fun logout(context: Context) {
         stopRealtimeSync()
+        // Revoke server-side first; local sign-out is unconditional even if offline.
+        com.example.network.supabase.SupabaseAuthService.revokeCurrentSession(context)
         userRepository.clearCache()
         com.example.network.supabase.SessionManager.clearSessionHard(context)
         refreshAccount()

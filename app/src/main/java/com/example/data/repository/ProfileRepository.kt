@@ -66,7 +66,10 @@ class ProfileRepository(private val context: Context?) {
         val anonKey = SupabaseConfig.getAnonKey(ctx)
 
         try {
-            val url = "$baseUrl/rest/v1/profiles?id=eq.$userId&select=*&limit=1"
+            // date_of_birth is served from auth user_metadata below: the column-level
+            // SELECT grant on profiles keeps it private (SEC-07).
+            val profileFields = "id,username,normalized_username,display_name,bio,avatar_url,avatar_path,profile_background_path,profile_background_type,hex_number,status,last_seen,is_online,public_key,signing_key"
+            val url = "$baseUrl/rest/v1/profiles?id=eq.$userId&select=$profileFields&limit=1"
             val request = Request.Builder()
                 .url(url)
                 .header("apikey", anonKey)
@@ -383,14 +386,13 @@ class ProfileRepository(private val context: Context?) {
                         com.example.crypto.E2ECryptoManager.getMySigningPublicKey(userId).encoded
                     ))
                 }
-                var upsertReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/profiles")
-                    .header("apikey", anonKey)
-                    .header("Authorization", "Bearer $token")
-                    .header("Content-Type", "application/json")
-                    .header("Prefer", "resolution=merge-duplicates,return=representation")
-                    .post(upsertPayload.toString().toRequestBody(JSON_MEDIA))
-                    .build()
+                    var upsertReq = SupabaseHttp.jsonRequest(
+                        "$baseUrl/rest/v1/profiles?on_conflict=id",
+                        token,
+                        anonKey,
+                        "POST",
+                        upsertPayload.toString()
+                    ).header("Prefer", "resolution=merge-duplicates,return=representation").build()
                 var upsertResp = httpClient.newCall(upsertReq).execute()
                 var upsertBody = upsertResp.body?.string() ?: ""
                 var upsertRetry = 0

@@ -351,7 +351,8 @@ export async function handler(req: Request): Promise<Response> {
     const ticketHash = await sha256Hex(ticketId);
     const ticketExpires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     const { error: ticketErr } = await supabase.from("account_recovery_tickets").insert({
-      ticket_id: ticketId,
+      // ticket_id is only a non-secret row identifier; the bearer exists only as hash.
+      ticket_id: crypto.randomUUID(),
       account_id: recoveryLink.account_id,
       telegram_user_id: telegramUserId,
       ticket_hash: ticketHash,

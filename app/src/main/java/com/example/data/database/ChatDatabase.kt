@@ -35,10 +35,11 @@ data class ChatEntity(
     val conversationType: String = com.example.data.ConversationType.DIRECT.name
 )
 
-fun isAiConversation(recipientId: String?, name: String? = null, conversationId: String? = null): Boolean {
+fun isAiConversation(recipientId: String?, name: String? = null, conversationId: String? = null, conversationType: String? = null): Boolean {
     val r = recipientId ?: ""
     val c = conversationId ?: ""
-    return r == "ai_assistant" || r.startsWith("ai_") || c.startsWith("ai_")
+    return conversationType == com.example.data.ConversationType.AI_ASSISTANT.name ||
+        r == "ai_assistant" || r.startsWith("ai_") || c.startsWith("ai_")
 }
 
 fun isSelfConversation(recipientId: String?, conversationId: String? = null, id: Int? = null): Boolean {
@@ -282,6 +283,12 @@ interface ChatDao {
 
     @Query("DELETE FROM messages WHERE id = :id AND accountId = :accountId")
     suspend fun deleteMessage(id: Int, accountId: String)
+
+    @Transaction
+    suspend fun deleteMessageAndOutbox(id: Int, accountId: String, idempotencyKey: String) {
+        if (idempotencyKey.isNotBlank()) deleteOutboxByIdempotencyKey(idempotencyKey, accountId)
+        deleteMessage(id, accountId)
+    }
 
     @Query("SELECT * FROM messages WHERE idempotencyKey = :key AND accountId = :accountId LIMIT 1")
     suspend fun getMessageByIdempotencyKey(key: String, accountId: String): MessageEntity?

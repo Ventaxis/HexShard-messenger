@@ -206,8 +206,11 @@ Deno.test("/recover mints a one-time ticket bound to the verified telegram link"
       assertEquals(ticket.telegram_user_id, CHAT_ID);
       assertEquals(typeof ticket.ticket_hash, "string");
       assertEquals((ticket.ticket_hash as string).length, 64, "ticket must be stored hashed (SHA-256)");
-      assertEquals((ticket.ticket_id as string).length >= 48, true, "ticket id must be a long random bearer secret");
-      assertEquals(telegramTexts.some((t) => t.includes(ticket.ticket_id as string)), true, "bot sends the ticket to its owner");
+      assertEquals(typeof ticket.ticket_id, "string", "row keeps a non-secret identifier");
+      assertEquals((ticket.ticket_id as string).length, 36, "stored ticket_id is only a UUID row id");
+      const sentTicket = telegramTexts.find((t) => t.includes("Тикет восстановления")) ?? "";
+      assertEquals(/[a-f0-9]{48}/i.test(sentTicket), true, "bot sends the bearer ticket to its owner");
+      assertEquals(sentTicket.includes(ticket.ticket_id as string), false, "stored row id is not the bearer ticket");
     } finally {
       globalThis.fetch = originalFetch;
     }

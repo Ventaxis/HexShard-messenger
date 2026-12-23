@@ -359,10 +359,13 @@ class UserRepository(
         val token = context?.let { SecurePrefsManager.getSupabaseAccessToken(it) }?.takeIf { it.isNotBlank() }
 
         try {
+            // date_of_birth is NOT requested: the column-level SELECT grant keeps it
+            // private to auth metadata, and peer dialogs must not read it (SEC-07).
+            val profileFields = "id,username,normalized_username,display_name,bio,avatar_url,avatar_path,profile_background_path,profile_background_type,hex_number,status,last_seen,is_online"
             val url = if (isUuid) {
-                "$baseUrl/rest/v1/profiles?id=eq.$encoded&select=*&limit=1"
+                "$baseUrl/rest/v1/profiles?id=eq.$encoded&select=$profileFields&limit=1"
             } else {
-                "$baseUrl/rest/v1/profiles?username=ilike.$encoded&select=*&limit=1"
+                "$baseUrl/rest/v1/profiles?username=ilike.$encoded&select=$profileFields&limit=1"
             }
             val req = SupabaseHttp.request(url, token, anonKey)
                 .get()

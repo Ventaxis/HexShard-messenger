@@ -35,6 +35,7 @@ class SyncManager(
     private val syncJob = SupervisorJob()
     private val syncScope = CoroutineScope(Dispatchers.IO + syncJob)
     private var syncJobInstance: Job? = null
+    private var realtimeWorker: Job? = null
     private val syncMutex = Mutex()
     private val flushMutex = Mutex()
 
@@ -90,13 +91,18 @@ class SyncManager(
             performCatchUpSync(currentUserId)
         }
 
-        // Sequential message worker processing realtime messages in strict arrival order
-        syncScope.launch {
+        // Sequential message worker processing realtime messages in strict arrival order.
+        // Keep its Job so stopRealtimeSync can cancel in-flight work on account switch.
+        realtimeWorker?.cancel()
+        realtimeWorker = syncScope.launch {
             for (record in realtimeQueue) {
+                if (!isActive || context?.let { SecurePrefsManager.getUserId(it) } != currentUserId) break
                 try {
                     processSingleMessageRecord(record, currentUserId)
-                } catch (e: Throwable) {
-                    Timber.w("Error processing queued realtime message: ${e.message}")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Error processing queued realtime message")
                 }
             }
         }
@@ -186,6 +192,8 @@ class SyncManager(
         realtimeManager = null
         syncJobInstance?.cancel()
         syncJobInstance = null
+        realtimeWorker?.cancel()
+        realtimeWorker = null
         syncJob.cancelChildren()
         // SECURITY: drain records queued for the previous account — a stale record
         // must never be processed into the next account's database after a switch.
@@ -250,7 +258,12 @@ class SyncManager(
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     val s = obj.optLong("sequence", 0L)
-                    processSingleMessageRecord(obj, currentUserId)
+                    val processed = processSingleMessageRecord(obj, currentUserId)
+                    if (!processed) {
+                        // Keep the cursor before this record; later records must not
+                        // leapfrog a transient MISSING_KEY and make it disappear forever.
+                        break
+                    }
                     if (s > highestInBatch) highestInBatch = s
                 }
 
@@ -298,12 +311,13 @@ class SyncManager(
 
             var maxGlob = globalCursor
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val gSeq = obj.optLong("global_sequence", 0L)
-                val processed = processSingleMessageRecord(obj, currentUserId)
-                // Advance the cursor ONLY past successfully processed records: a transient
-                // MISSING_KEY must be retried by the next sync instead of being skipped forever.
-                if (processed && gSeq > maxGlob) maxGlob = gSeq
+                    val obj = arr.getJSONObject(i)
+                    val gSeq = obj.optLong("global_sequence", 0L)
+                    val processed = processSingleMessageRecord(obj, currentUserId)
+                    // A transient missing key must stop this ordered page. Do not
+                    // persist a cursor beyond it or later rows will be skipped.
+                    if (!processed) break
+                    if (gSeq > maxGlob) maxGlob = gSeq
             }
 
             if (maxGlob > globalCursor) {
@@ -454,7 +468,7 @@ class SyncManager(
 
         val isSelfMessage = SyncPolicy.isSavedMessages(obj, currentUserId)
         val isOutboundFromAnotherDevice = (sender == currentUserId && recipient != currentUserId && recipient.isNotBlank())
-        val isAiConversation = SyncPolicy.isAiConversation(obj)
+        val isAiConversation = SyncPolicy.isAiConversation(obj, currentUserId)
 
         val peerId = when {
             isSelfMessage -> "self"
@@ -509,12 +523,13 @@ class SyncManager(
         var trustStatus = DecryptionTrustStatus.VERIFIED
 
         if (record.isAiConversation) {
-            if (record.recipient.startsWith("ai_") || record.recipient == "ai_assistant") {
-                isMe = true
-                resolvedSender = "me"
-            } else {
-                isMe = false
-                resolvedSender = if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "Hexagon AI"
+            // AI transcript RPC stores the user's prompt with recipient_id=ai_<persona>
+            // and the reply with recipient_id=<account UUID>; sender_id is the account
+            // for both rows. This field only selects the local display role after the
+            // canonical account/conversation classification above.
+            isMe = record.recipient.startsWith("ai_") || record.recipient == "ai_assistant"
+            resolvedSender = if (isMe) "me" else {
+                if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "Hexagon AI"
             }
         } else {
             // E2EE message decryption

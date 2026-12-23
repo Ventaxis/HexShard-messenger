@@ -591,22 +591,23 @@ class AttachmentRepository(
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
 
-            // SECURITY: decrypt the whole file with cipher.update() and call
-            // cipher.doFinal() explicitly. CipherInputStream may swallow
-            // AEADBadTagException during GCM finalization, which would make a
-            // tampered attachment look valid. doFinal() always throws on a bad tag.
-            val plain = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(32 * 1024)
-            var readBytes: Int
-            while (fileIn.read(buf).also { readBytes = it } != -1) {
-                val out = cipher.update(buf, 0, readBytes)
-                if (out != null && out.isNotEmpty()) plain.write(out)
-            }
-            val tail = cipher.doFinal()
-            if (tail != null && tail.isNotEmpty()) plain.write(tail)
-
-            FileOutputStream(tempDecFile).use { decOut ->
-                decOut.write(plain.toByteArray())
+            // SECURITY: doFinal() explicitly verifies the GCM tag. CipherInputStream
+            // may swallow AEADBadTagException on some Android providers. Stream into
+            // the temporary file (never the published cache path); on bad tag delete it.
+            try {
+                FileOutputStream(tempDecFile).use { decOut ->
+                    val buf = ByteArray(32 * 1024)
+                    var readBytes: Int
+                    while (fileIn.read(buf).also { readBytes = it } != -1) {
+                        val out = cipher.update(buf, 0, readBytes)
+                        if (out != null && out.isNotEmpty()) decOut.write(out)
+                    }
+                    val tail = cipher.doFinal()
+                    if (tail != null && tail.isNotEmpty()) decOut.write(tail)
+                }
+            } catch (e: Exception) {
+                tempDecFile.delete()
+                throw e
             }
             return tempDecFile.exists() && tempDecFile.length() > 0
         }

@@ -69,7 +69,8 @@ class ConversationRepository(
                         result.add(chat)
                     }
                 }
-                chat.isAiAssistant || chat.recipientId == "ai_hexagon" || chat.name.contains("Hexagon", ignoreCase = true) || chat.name.contains("Ventaxis", ignoreCase = true) -> {
+                chat.isAiAssistant || chat.recipientId == "ai_hexagon" ||
+                    chat.conversationType == com.example.data.ConversationType.AI_ASSISTANT.name -> {
                     if (!aiSeen) {
                         aiSeen = true
                         result.add(chat)

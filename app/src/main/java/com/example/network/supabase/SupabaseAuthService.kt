@@ -93,6 +93,23 @@ object SupabaseAuthService {
         return null
     }
 
+    /** Revokes the current server-side session before local tokens are cleared. */
+    suspend fun revokeCurrentSession(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val token = SecurePrefsManager.getSupabaseAccessToken(context).takeIf { it.isNotBlank() }
+            ?: return@withContext true
+        val anonKey = SupabaseConfig.getAnonKey(context)
+        if (anonKey.isBlank()) return@withContext false
+        try {
+            val request = SupabaseHttp.request(
+                "${SupabaseConfig.getBaseUrl()}/auth/v1/logout", token, anonKey
+            ).post("".toRequestBody(SupabaseHttp.JSON_MEDIA)).build()
+            SupabaseHttp.client.newCall(request).execute().use { response -> response.isSuccessful }
+        } catch (e: Exception) {
+            Timber.w(e, "Server session revocation failed")
+            false
+        }
+    }
+
     suspend fun changePassword(context: Context, newPassword: String): PasswordChangeResult = withContext(Dispatchers.IO) {
         validatePassword(newPassword)?.let { return@withContext PasswordChangeResult.Error(it) }
         val token = SecurePrefsManager.getSupabaseAccessToken(context).takeIf { it.isNotBlank() }

@@ -171,6 +171,19 @@ class ChatDeduplicationTest {
     }
 
     @Test
+    fun testDeduplicateRealPeerNamedHexagonIsNotClassifiedAsAi() {
+        val peer = ChatEntity(
+            id = 30, name = "Hexagon", ava = "HX", status = "offline", preview = "Hello",
+            time = "15:00", recipientId = "peer-uuid", conversationId = "direct_me_peer",
+            conversationType = "DIRECT", accountId = "me"
+        )
+        val deduplicated = repository.deduplicateChatList(listOf(peer))
+        assertEquals(1, deduplicated.size)
+        assertEquals(30, deduplicated.single().id)
+        assertEquals("DIRECT", deduplicated.single().conversationType)
+    }
+
+    @Test
     fun testDeduplicatePeerChatsWithDuplicateConversationId() {
         val rawChats = listOf(
             ChatEntity(

@@ -20,8 +20,27 @@ class ConversationDeletionTest {
             .put("recipient_id", "owner")
             .put("conversation_id", "ai_owner")
             .put("persona_id", "hexagon")
-        assertTrue(SyncPolicy.isAiConversation(record))
+        assertTrue(SyncPolicy.isAiConversation(record, "owner"))
         assertFalse(SyncPolicy.isSavedMessages(record, "owner"))
+    }
+
+    @Test
+    fun `untrusted persona_id cannot route direct message into AI plaintext branch`() {
+        val record = JSONObject()
+            .put("sender_id", "peer")
+            .put("recipient_id", "owner")
+            .put("conversation_id", "direct_peer_owner")
+            .put("persona_id", "hexagon")
+        assertFalse(SyncPolicy.isAiConversation(record, "owner"))
+    }
+
+    @Test
+    fun `another account AI conversation is not classified as local AI`() {
+        val record = JSONObject()
+            .put("sender_id", "peer")
+            .put("recipient_id", "ai_other")
+            .put("conversation_id", "ai_other")
+        assertFalse(SyncPolicy.isAiConversation(record, "owner"))
     }
 
     @Test
