@@ -87,8 +87,33 @@ Deno.serve(async (req) => {
   if (!recipient || !["message", "call"].includes(kind)) {
     return new Response(JSON.stringify({ error: "recipient and kind(message|call) required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipient)) {
+    return new Response(JSON.stringify({ error: "Invalid recipient" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
 
   const admin = createService();
+  // SEC-06: per-caller (20/min) and per-pair (5/min) push rate limit so a user
+  // cannot spam push notifications at arbitrary recipients.
+  try {
+    const oneMinuteAgo = new Date(Date.now() - 60_000).toISOString();
+    const { count: callerCount } = await admin
+      .from("push_rate_limits")
+      .select("*", { count: "exact", head: true })
+      .eq("caller_id", uid)
+      .gt("created_at", oneMinuteAgo);
+    const { count: pairCount } = await admin
+      .from("push_rate_limits")
+      .select("*", { count: "exact", head: true })
+      .eq("caller_id", uid)
+      .eq("recipient_id", recipient)
+      .gt("created_at", oneMinuteAgo);
+    if ((callerCount ?? 0) >= 20 || (pairCount ?? 0) >= 5) {
+      return new Response(JSON.stringify({ error: "Too many requests" }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    await admin.from("push_rate_limits").insert({ caller_id: uid, recipient_id: recipient });
+  } catch (_rlErr) {
+    // Best-effort: limiter storage errors must never block push delivery.
+  }
   // SECURITY: the display name shown in the push title comes from the caller's own
   // profile row, never from the request body — a caller must not be able to spoof
   // "Incoming call" from an arbitrary name.
