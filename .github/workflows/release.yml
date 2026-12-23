@@ -1,7 +1,8 @@
 name: Release APK
 
-# Every pushed v* tag becomes a GitHub Release with an installable debug APK
-# (signed with the committed debug.keystore — consistent signatures, no secrets).
+# Every pushed v* tag becomes a GitHub Release with an installable RELEASE APK
+# signed with the private release keystore stored in repository secrets
+# (KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD). Never commit a keystore.
 on:
   push:
     tags: [ 'v*' ]
@@ -47,23 +48,38 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
 
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is missing — refusing to build an unsigned release"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
 
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace --console=plain
 
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace --console=plain
+      - name: Assemble release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace --console=plain
 
       - name: Prepare verified update metadata
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > app-debug.apk.sha256
+          APK=app/build/outputs/apk/release/app-release.apk
+          sha256sum "$APK" > app-release.apk.sha256
           VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | grep -oE '[0-9]+')
-          SIZE=$(stat -c %s app/build/outputs/apk/debug/app-debug.apk)
-          printf '{"package":"com.ventaxiscorp.hexshard","tag":"%s","versionCode":%s,"size":%s,"apkUrl":"https://github.com/Ventaxis/HexShard-messenger/releases/download/%s/app-debug.apk","sha256Url":"https://github.com/Ventaxis/HexShard-messenger/releases/download/%s/app-debug.apk.sha256"}\n' "$TAG" "$VERSION_CODE" "$SIZE" "$TAG" "$TAG" > update.json
+          SIZE=$(stat -c %s "$APK")
+          printf '{"package":"com.ventaxiscorp.hexshard","tag":"%s","versionCode":%s,"size":%s,"apkUrl":"https://github.com/Ventaxis/HexShard-messenger/releases/download/%s/app-release.apk","sha256Url":"https://github.com/Ventaxis/HexShard-messenger/releases/download/%s/app-release.apk.sha256"}\n' "$TAG" "$VERSION_CODE" "$SIZE" "$TAG" "$TAG" > update.json
 
       - name: Publish GitHub Release
         env:
@@ -73,6 +89,6 @@ jobs:
           gh release create "$TAG" \
             --title "HexShard $TAG" \
             --notes-file RELEASE_NOTES.md \
-            "app/build/outputs/apk/debug/app-debug.apk" \
-            "app-debug.apk.sha256" \
+            "app/build/outputs/apk/release/app-release.apk" \
+            "app-release.apk.sha256" \
             "update.json"

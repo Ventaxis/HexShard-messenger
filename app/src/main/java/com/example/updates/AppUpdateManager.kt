@@ -33,6 +33,14 @@ object AppUpdateManager {
     private const val RELEASE_HOST = "github.com"
     private val allowedReleaseHosts = setOf(RELEASE_HOST, "release-assets.githubusercontent.com", "objects.githubusercontent.com")
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
+
+    /**
+     * SEC-01: SHA-256 of the DER certificate of the HexShard release signing key.
+     * Updates are accepted ONLY when the archive is signed by this exact certificate —
+     * comparing against the installed app's certificate was tautological because the
+     * old releases were signed with a public debug keystore.
+     */
+    private const val RELEASE_CERT_SHA256 = "ceb4a6c99413b639c5241e8f4e40f77ac17b5708967bf6ae58d0f6a4863c1455"
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -146,6 +154,11 @@ object AppUpdateManager {
         val archiveSigners = archive.signers()
         require(installedSigners.isNotEmpty() && archiveSigners.isNotEmpty()) { "APK не подписан" }
         require(installedSigners == archiveSigners) { "Подпись APK отличается от установленного HexShard" }
+        // SEC-01: anchor trust to the pinned release certificate, not to whatever
+        // the installed APK happens to be signed with.
+        require(archiveSigners == setOf(RELEASE_CERT_SHA256)) {
+            "Подпись APK не совпадает с сертификатом HexShard"
+        }
     }
 
     private fun packageInfo(context: Context): PackageInfo {
