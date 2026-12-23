@@ -40,6 +40,14 @@ class ProfileRepository(private val context: Context?) {
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
+        // SEC-07: column-level SELECT grant excludes date_of_birth; mutation
+        // responses must request only selectable columns, otherwise PostgREST's
+        // implied "RETURNING *" fails with permission denied.
+        private const val PROFILE_RETURN_COLUMNS =
+            "id,username,normalized_username,display_name,bio,avatar_url,avatar_path," +
+                "profile_background_path,profile_background_type,hex_number,status,last_seen," +
+                "is_online,public_key,signing_key"
+
         internal fun responseArrayOrThrow(responseBody: String, responseCode: Int): JSONArray {
             if (responseCode !in 200..299) {
                 val message = try {
@@ -302,7 +310,7 @@ class ProfileRepository(private val context: Context?) {
                 Timber.w(authEx, "Non-fatal: could not update profile in Supabase auth metadata")
             }
 
-            val url = "$baseUrl/rest/v1/profiles?id=eq.$userId"
+            val url = "$baseUrl/rest/v1/profiles?id=eq.$userId&select=$PROFILE_RETURN_COLUMNS"
             var currentPayload = JSONObject(payload.toString())
             var response = httpClient.newCall(
                 Request.Builder()
@@ -388,7 +396,7 @@ class ProfileRepository(private val context: Context?) {
                     ))
                 }
                     var upsertReq = SupabaseHttp.jsonRequest(
-                        "$baseUrl/rest/v1/profiles?on_conflict=id",
+                        "$baseUrl/rest/v1/profiles?on_conflict=id&select=$PROFILE_RETURN_COLUMNS",
                         token,
                         anonKey,
                         "POST",
@@ -407,7 +415,7 @@ class ProfileRepository(private val context: Context?) {
                             SecurePrefsManager.setDateOfBirth(ctx, canonicalDobToSend, userId)
                         }
                         upsertReq = Request.Builder()
-                            .url("$baseUrl/rest/v1/profiles")
+                            .url("$baseUrl/rest/v1/profiles?select=$PROFILE_RETURN_COLUMNS")
                             .header("apikey", anonKey)
                             .header("Authorization", "Bearer $token")
                             .header("Content-Type", "application/json")
@@ -653,7 +661,7 @@ class ProfileRepository(private val context: Context?) {
                 put("avatar_storage_path", objectPath)
             }
             val patchReq = Request.Builder()
-                .url("$baseUrl/rest/v1/profiles?id=eq.$userId")
+                .url("$baseUrl/rest/v1/profiles?id=eq.$userId&select=$PROFILE_RETURN_COLUMNS")
                 .header("apikey", anonKey)
                 .header("Authorization", "Bearer $token")
                 .header("Content-Type", "application/json")
@@ -686,7 +694,7 @@ class ProfileRepository(private val context: Context?) {
                     put("avatar_storage_path", objectPath)
                 }
                 val upsertReq = Request.Builder()
-                    .url("$baseUrl/rest/v1/profiles")
+                    .url("$baseUrl/rest/v1/profiles?select=$PROFILE_RETURN_COLUMNS")
                     .header("apikey", anonKey)
                     .header("Authorization", "Bearer $token")
                     .header("Content-Type", "application/json")
