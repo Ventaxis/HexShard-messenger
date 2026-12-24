@@ -84,7 +84,7 @@ fun HexShardIdMissingDialog(
             Text(
                 text = strings.noHexShardIdTitle,
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = HexTextPrimary
                 ),
                 textAlign = TextAlign.Center,
@@ -120,7 +120,7 @@ fun HexShardIdMissingDialog(
                     Text(
                         text = if (strings == RussianStrings) "Введите желаемый номер (+999)" else "Choose your +999 number",
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexShardTealLight,
                         letterSpacing = 1.sp
                     )
@@ -137,7 +137,7 @@ fun HexShardIdMissingDialog(
                         Text(
                             text = "+999",
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = HexShardTealLight,
                             fontFamily = FontFamily.Monospace
                         )
@@ -157,7 +157,7 @@ fun HexShardIdMissingDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexTextPrimary,
                                 fontFamily = FontFamily.Monospace,
                                 letterSpacing = 1.sp
@@ -206,7 +206,7 @@ fun HexShardIdMissingDialog(
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(strings.continueAction, fontWeight = FontWeight.Bold)
+                Text(strings.continueAction, fontWeight = FontWeight.Medium)
             }
         },
         dismissButton = {
@@ -341,7 +341,7 @@ fun HexShardIdClaimDialog(
                         Text(
                             text = strings.claimHexShardId,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexTextPrimary
                             )
                         )
@@ -380,7 +380,7 @@ fun HexShardIdClaimDialog(
                         Text(
                             text = strings.virtualNumberActivatedSuccess,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexTextPrimary
                             ),
                             textAlign = TextAlign.Center
@@ -389,7 +389,7 @@ fun HexShardIdClaimDialog(
                         Text(
                             text = reservedFormatted,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = HexShardTealLight,
                             fontFamily = FontFamily.Monospace
                         )
@@ -403,7 +403,7 @@ fun HexShardIdClaimDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (strings == RussianStrings) "Готово" else "Done", fontWeight = FontWeight.Bold)
+                            Text(if (strings == RussianStrings) "Готово" else "Done", fontWeight = FontWeight.Medium)
                         }
                     }
                 } else {
@@ -423,7 +423,7 @@ fun HexShardIdClaimDialog(
                             Text(
                                 text = "HexShard ID (+999)",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexShardTealLight,
                                 letterSpacing = 1.2.sp
                             )
@@ -442,7 +442,7 @@ fun HexShardIdClaimDialog(
                                 Text(
                                     text = "+999",
                                     fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     color = HexShardTealLight,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -472,7 +472,7 @@ fun HexShardIdClaimDialog(
                                     ),
                                     textStyle = androidx.compose.ui.text.TextStyle(
                                         fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                         color = HexTextPrimary,
                                         fontFamily = FontFamily.Monospace,
                                         letterSpacing = 1.2.sp
@@ -596,7 +596,7 @@ fun HexShardIdClaimDialog(
                                     strokeWidth = 2.dp
                                 )
                             } else {
-                                Text(strings.confirmAndActivate, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(strings.confirmAndActivate, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             }
                         }
                     }

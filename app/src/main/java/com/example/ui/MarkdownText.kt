@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.HexShardTeal
 import com.example.ui.theme.HexShardTealLight
+import com.example.ui.theme.*
 
 sealed class MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock()
@@ -120,8 +121,8 @@ fun MarkdownText(
                     )
                 }
                 is MarkdownBlock.CodeBlock -> {
-                    val codeBg = if (isDark) Color(0xFF141920) else Color(0xFFF1F5F9)
-                    val codeTxtColor = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+                    val codeBg = if (isDark) HexDarkSurface else HexLightSurfaceInput
+                    val codeTxtColor = if (isDark) HexTextPrimary else HexLightTextPrimary
 
                     Box(
                         modifier = Modifier
@@ -154,7 +155,7 @@ fun MarkdownText(
                                     Icon(
                                         imageVector = Icons.Default.ContentCopy,
                                         contentDescription = "Copy code",
-                                        tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
+                                        tint = if (isDark) HexTextSecondary else HexLightTextSecondary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -173,8 +174,8 @@ fun MarkdownText(
                     }
                 }
                 is MarkdownBlock.Table -> {
-                    val tableBg = if (isDark) Color(0xFF141920) else Color(0xFFF1F5F9)
-                    val tableTxt = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+                    val tableBg = if (isDark) HexDarkSurface else HexLightSurfaceInput
+                    val tableTxt = if (isDark) HexTextPrimary else HexLightTextPrimary
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -202,7 +203,7 @@ fun MarkdownText(
                 }
                 is MarkdownBlock.Blockquote -> {
                     val quoteBarColor = if (isDark) HexShardTealLight else HexShardTeal
-                    val quoteBg = if (isDark) Color(0xFF11171E) else Color(0xFFF8FAFC)
+                    val quoteBg = if (isDark) HexDarkSurfaceElevated else HexLightSurfaceElevated
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -430,8 +431,8 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
 
 fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): AnnotatedString {
     val linkColor = if (isDark) HexShardTealLight else HexShardTeal
-    val codeInlineBg = if (isDark) Color(0xFF202A36) else Color(0xFFE2E8F0)
-    val codeInlineColor = if (isDark) Color(0xFF4EE2A0) else Color(0xFF03A062)
+    val codeInlineBg = if (isDark) HexDarkSurfaceHover else HexLightSurfaceHover
+    val codeInlineColor = if (isDark) HexShardTealLight else HexShardTeal
 
     // Models sometimes emit stray/truncated HTML (<bf4>, <b>, <br>). Compose renders
     // no HTML, so raw tags would just pollute the bubble — drop them before parsing.

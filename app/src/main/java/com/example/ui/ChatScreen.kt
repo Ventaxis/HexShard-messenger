@@ -46,10 +46,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import com.example.ui.theme.HexShardTeal
-import com.example.ui.theme.HexAiPurple
-import com.example.ui.theme.HexShardTealLight
-import com.example.ui.theme.HexShardTealContainer
+import com.example.ui.theme.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -80,31 +77,32 @@ import android.content.Context
 import android.widget.Toast
 import kotlinx.coroutines.launch
 
-// Custom Theme colors matching HexShard specs (#03A062 teal + Dark Cinematic)
-val SpotifyGreen = Color(0xFF03A062)
-val SpotifyGreenHover = Color(0xFF05BA72)
+// Screen-level palette aliases. Single source of truth is ui/theme/Color.kt:
+// one graphite ramp tinted cold blue, one quiet accent, three text roles.
+val SpotifyGreen = com.example.ui.theme.HexShardTeal
+val SpotifyGreenHover = com.example.ui.theme.HexShardTealHover
 
 // Dark Theme Colors
-val DarkBg = Color(0xFF0D0F12)
-val DarkBgSurface = Color(0xFF14171D)
-val DarkBgActive = Color(0xFF1E242E)
-val DarkBorder = Color(0xFF242B35)
-val DarkTxtMain = Color(0xFFF1F5F9)
-val DarkTxtSec = Color(0xFF94A3B8)
-val DarkBubbleMe = Color(0xFF03A062)
-val DarkBubbleOther = Color(0xFF181D25)
+val DarkBg = com.example.ui.theme.HexDarkBg
+val DarkBgSurface = com.example.ui.theme.HexDarkSurface
+val DarkBgActive = com.example.ui.theme.HexDarkSurfaceHover
+val DarkBorder = com.example.ui.theme.HexDarkBorder
+val DarkTxtMain = com.example.ui.theme.HexTextPrimary
+val DarkTxtSec = com.example.ui.theme.HexTextSecondary
+val DarkBubbleMe = com.example.ui.theme.HexDarkBubbleMe
+val DarkBubbleOther = com.example.ui.theme.HexDarkBubbleOther
 
 // Light Theme Colors
-val LightBg = Color(0xFFFFFFFF)
-val LightBgSurface = Color(0xFFF8FAFC)
-val LightBgActive = Color(0xFFF1F5F9)
-val LightBorder = Color(0xFFE2E8F0)
-val LightTxtMain = Color(0xFF0F172A)
-val LightTxtSec = Color(0xFF64748B)
-val LightBubbleMe = Color(0xFF03A062)
-val LightBubbleOther = Color(0xFFF1F5F9)
+val LightBg = com.example.ui.theme.HexLightBg
+val LightBgSurface = com.example.ui.theme.HexLightSurface
+val LightBgActive = com.example.ui.theme.HexLightSurfaceHover
+val LightBorder = com.example.ui.theme.HexLightBorder
+val LightTxtMain = com.example.ui.theme.HexLightTextPrimary
+val LightTxtSec = com.example.ui.theme.HexLightTextSecondary
+val LightBubbleMe = com.example.ui.theme.HexLightBubbleMe
+val LightBubbleOther = com.example.ui.theme.HexLightBubbleOther
 
-val DangerColor = Color(0xFFEF4444)
+val DangerColor = com.example.ui.theme.HexDanger
 
 @Composable
 fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}) {
@@ -218,7 +216,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                         modifier = Modifier
                             .fillMaxHeight()
                             .weight(1f)
-                            .background(if (isDark) Color(0xFF0C0C0C) else Color(0xFFFAFAFA))
+                            .background(if (isDark) DarkBg else LightBg)
                     ) {
                         if (selectedId != null) {
                             val activeChat = chats.find { it.id == selectedId }
@@ -271,15 +269,18 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                     targetState = selectedId,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
-                        if (targetState != null) {
-                            // Slide inside details
-                            slideInHorizontally { width -> width } + fadeIn() togetherWith
-                                    slideOutHorizontally { width -> -width } + fadeOut()
-                        } else {
-                            // Slide back, screen switches left-to-right
-                            slideInHorizontally { width -> -width } + fadeIn() togetherWith
-                                    slideOutHorizontally { width -> width } + fadeOut()
-                        }
+                        val opening = targetState != null
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(durationMillis = HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+                        ) { width -> if (opening) width / 5 else -width / 5 } + fadeIn(
+                            animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                        )
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                        ) { width -> if (opening) -width / 5 else width / 5 } + fadeOut(
+                            animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing)
+                        )
+                        enter togetherWith exit
                     },
                     label = "mobile_screen_transition"
                 ) { currentId ->
@@ -443,7 +444,7 @@ fun SidebarPanel(
                     text = "HexShard",
                     color = txtMain,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.SansSerif,
                     letterSpacing = 0.5.sp,
                     maxLines = 1,
@@ -484,7 +485,7 @@ fun SidebarPanel(
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexShardTealLight
                             )
                         }
@@ -497,7 +498,7 @@ fun SidebarPanel(
                     modifier = Modifier
                         .size(36.dp)
                         .background(
-                            if (isDark) Color(0xFF1E1E1E) else Color(0xFFEBEBEB),
+                            if (isDark) DarkBgActive else LightBgActive,
                             shape = CircleShape
                         )
                 ) {
@@ -515,7 +516,7 @@ fun SidebarPanel(
                     modifier = Modifier
                         .size(36.dp)
                         .background(
-                            if (isDark) Color(0xFF1E1E1E) else Color(0xFFEBEBEB),
+                            if (isDark) DarkBgActive else LightBgActive,
                             shape = CircleShape
                         )
                         .testTag("theme_toggle_btn")
@@ -523,7 +524,7 @@ fun SidebarPanel(
                     Icon(
                         imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                         contentDescription = "Toggle Theme",
-                        tint = if (isDark) Color(0xFFFFD54F) else SpotifyGreen,
+                        tint = if (isDark) HexWarning else SpotifyGreen,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -585,8 +586,8 @@ fun SidebarPanel(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = if (isDark) Color(0xFF1E1E1E) else Color(0xFFF9F9F9),
-                    unfocusedContainerColor = if (isDark) Color(0xFF151515) else Color(0xFFF0F0F0),
+                    focusedContainerColor = if (isDark) HexDarkSurfaceElevated else LightBg,
+                    unfocusedContainerColor = if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput,
                     focusedBorderColor = SpotifyGreen,
                     unfocusedBorderColor = border,
                     focusedTextColor = txtMain,
@@ -644,7 +645,7 @@ fun SidebarPanel(
                                 text = strings.noSearchResults,
                                 color = txtMain,
                                 fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -871,7 +872,7 @@ fun ChatListItem(
                     Text(
                         text = displayAva.uppercase(),
                         color = Color.White,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 15.sp
                     )
                 }
@@ -898,7 +899,7 @@ fun ChatListItem(
                         Text(
                             text = displayName,
                             color = txtMain,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -913,7 +914,7 @@ fun ChatListItem(
                                     text = "AI",
                                     color = SpotifyGreen,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
@@ -959,7 +960,7 @@ fun ChatListItem(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.background(if (isDark) Color(0xFF1E1E1E) else Color.White)
+            modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
         ) {
             DropdownMenuItem(
                 text = { Text(if (chat.isPinned) strings.unpinChat else strings.pinChat) },
@@ -1053,7 +1054,7 @@ fun SearchSectionHeader(
             Text(
                 text = title,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = SpotifyGreen,
                 letterSpacing = 1.sp
             )
@@ -1061,7 +1062,7 @@ fun SearchSectionHeader(
         Text(
             text = "$count",
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             color = txtSec
         )
     }
@@ -1093,7 +1094,7 @@ fun SearchUserResultItem(
             Text(
                 text = user.displayName.ifBlank { user.username }.take(2).uppercase(),
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 fontSize = 15.sp
             )
         }
@@ -1102,7 +1103,7 @@ fun SearchUserResultItem(
             Text(
                 text = user.displayName.ifBlank { user.username },
                 fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = txtMain,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1151,7 +1152,7 @@ fun SearchMessageResultItem(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(if (isDark) Color(0xFF222222) else Color(0xFFE8E8E8)),
+                .background(if (isDark) DarkBgActive else LightBgActive),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1171,7 +1172,7 @@ fun SearchMessageResultItem(
                 Text(
                     text = chatName,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = txtMain,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1234,7 +1235,7 @@ fun ChatArea(
     var showWallpaperMenu by remember { mutableStateOf(false) }
     var showAiSettingsDialog by remember { mutableStateOf(false) }
 
-    val bg = if (isDark) Color(0xFF0F0F0F) else Color(0xFFF9F9F9)
+    val bg = if (isDark) DarkBg else LightBg
     val headBg = if (isDark) DarkBgSurface else LightBgSurface
     val border = if (isDark) DarkBorder else LightBorder
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain
@@ -1373,7 +1374,17 @@ fun ChatArea(
         AnimatedContent(
             targetState = isSearching,
             transitionSpec = {
-                (slideInVertically { -it } + fadeIn()).togetherWith(slideOutVertically { -it } + fadeOut())
+                val enter = slideInVertically(
+                    animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                ) { -it } + fadeIn(
+                    animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                )
+                val exit = slideOutVertically(
+                    animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing)
+                ) { -it } + fadeOut(
+                    animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing)
+                )
+                enter togetherWith exit
             },
             label = "search_header"
         ) { searching ->
@@ -1466,7 +1477,7 @@ fun ChatArea(
             Text(
                 text = displayAva.uppercase(),
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 fontSize = 14.sp
             )
         }
@@ -1494,7 +1505,7 @@ fun ChatArea(
         Text(
             text = displayName,
             color = txtMain,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             fontSize = 15.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1560,7 +1571,7 @@ fun ChatArea(
         // AI Model Switcher Bar for AI chats (Ventaxis AI & Hexagon AI)
         if (isAiChat) {
             Surface(
-                color = if (isDark) Color(0xFF14171E) else Color(0xFFEEF1F6),
+                color = if (isDark) DarkBgSurface else HexLightSurfaceInput,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -1573,7 +1584,7 @@ fun ChatArea(
                     // Option 1: HexShard AI (Fast)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isHexagonActive) Color(0xFF6750A4) else if (isDark) Color(0xFF1E222A) else Color(0xFFE2E7EE),
+                        color = if (isHexagonActive) HexAiPurple else if (isDark) DarkBgActive else LightBgActive,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onSwitchAiModel(com.example.network.AiModelOption.HEXAGON) }
@@ -1587,7 +1598,7 @@ fun ChatArea(
                                 text = "HexShard AI",
                                 color = if (isHexagonActive) Color.White else txtMain,
                                 fontSize = 13.sp,
-                                fontWeight = if (isHexagonActive) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isHexagonActive) FontWeight.Medium else FontWeight.Medium
                             )
 
                         }
@@ -1596,7 +1607,7 @@ fun ChatArea(
                     // Option 2: Ventaxis AI (Pro)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isVentaxisActive) SpotifyGreen else if (isDark) Color(0xFF1E222A) else Color(0xFFE2E7EE),
+                        color = if (isVentaxisActive) SpotifyGreen else if (isDark) DarkBgActive else LightBgActive,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onSwitchAiModel(com.example.network.AiModelOption.VENTAXIS) }
@@ -1608,9 +1619,9 @@ fun ChatArea(
                         ) {
                             Text(
                                 text = "Ventaxis AI",
-                                color = if (isVentaxisActive) Color.Black else txtMain,
+                                color = if (isVentaxisActive) Color.White else txtMain,
                                 fontSize = 13.sp,
-                                fontWeight = if (isVentaxisActive) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isVentaxisActive) FontWeight.Medium else FontWeight.Medium
                             )
 
                         }
@@ -1638,19 +1649,19 @@ fun ChatArea(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFFF9800).copy(alpha = 0.12f))
+                    .background(HexWarning.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = if (isRussian) "Ключ собеседника изменился. Подтвердите, если это он." else "Peer key changed. Confirm it is them.",
-                    color = Color(0xFFFF9800),
+                    color = HexWarning,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onAcceptPeerKeys) {
-                    Text(if (isRussian) "Принять" else "Accept", color = Color(0xFFFF9800), fontSize = 12.sp)
+                    Text(if (isRussian) "Принять" else "Accept", color = HexWarning, fontSize = 12.sp)
                 }
             }
         }
@@ -1718,7 +1729,7 @@ fun ChatArea(
                                             text = dateStr,
                                             color = txtSec,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -1762,8 +1773,8 @@ fun ChatArea(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFB00020).copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, Color(0xFFB00020).copy(alpha = 0.5f))
+                color = HexDanger.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, HexDanger.copy(alpha = 0.5f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1777,13 +1788,13 @@ fun ChatArea(
                         Icon(
                             Icons.Default.Warning,
                             contentDescription = "AI Error",
-                            tint = Color(0xFFCF6679),
+                            tint = HexDanger,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = aiError.getLocalizedMessage(strings),
-                            color = if (isDark) Color(0xFFF2B8B5) else Color(0xFFB00020),
+                            color = if (isDark) Color(0xFFF3B4B0) else HexDanger,
                             fontSize = 13.sp,
                             lineHeight = 16.sp
                         )
@@ -1809,7 +1820,7 @@ fun ChatArea(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                color = if (isDark) Color(0xFF1B2028) else Color(0xFFE8EEF5),
+                color = if (isDark) DarkBgActive else LightBgActive,
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
@@ -1828,7 +1839,7 @@ fun ChatArea(
                             text = replyingToMessage?.sender.orEmpty(),
                             color = SpotifyGreen,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
                         Text(
                             text = replyingToMessage?.text?.take(60).orEmpty(),
@@ -1859,7 +1870,7 @@ fun ChatArea(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                color = if (isDark) Color(0xFF1E281E) else Color(0xFFE8F5E9),
+                color = if (isDark) HexShardTealContainer else LightBgActive,
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
@@ -1994,7 +2005,7 @@ fun ChatArea(
                                         text = targetChat.name.take(2).uppercase(),
                                         color = Color.White,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -2052,7 +2063,7 @@ fun MessageBubble(
     val txtColor = if (message.isMe) {
         Color.White
     } else {
-        if (isDark) Color.White else Color(0xFF191414)
+        if (isDark) DarkTxtMain else LightTxtMain
     }
     
     val bubbleShape = if (message.isMe) {
@@ -2079,12 +2090,12 @@ fun MessageBubble(
     }
     val animatedAlpha by animateFloatAsState(
         targetValue = appearState,
-        animationSpec = tween(120),
+        animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
         label = "bubble_fade"
     )
-    val animatedScale by animateFloatAsState(
+    val bubbleLift by animateFloatAsState(
         targetValue = appearState,
-        animationSpec = tween(120),
+        animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
         label = "bubble_rise"
     )
 
@@ -2094,7 +2105,7 @@ fun MessageBubble(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = topPadding)
-            .graphicsLayer(alpha = animatedAlpha, translationY = (1f - animatedScale) * 12f),
+            .graphicsLayer(alpha = animatedAlpha, translationY = (1f - bubbleLift) * 8f),
         contentAlignment = bubbleAlignment
     ) {
         Row(
@@ -2107,16 +2118,16 @@ fun MessageBubble(
                         modifier = Modifier
                             .size(28.dp)
                             .background(
-                                color = SpotifyGreen,
+                                color = HexShardTealContainer,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = senderAva.ifBlank { message.sender.take(2).uppercase() },
-                            color = Color.Black,
+                            color = HexShardOnTealContainer,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
@@ -2261,7 +2272,7 @@ fun MessageBubble(
                 DropdownMenu(
                     expanded = expanded,
                     onDismissRequest = { expanded = false },
-                    modifier = Modifier.background(if (isDark) Color(0xFF1E1E1E) else Color.White)
+                    modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
                 ) {
                     DropdownMenuItem(
                         text = { Text(strings.reply) },
@@ -2358,7 +2369,7 @@ fun MessageBubble(
                             Icon(
                                 imageVector = Icons.Default.DoneAll,
                                 contentDescription = "Read",
-                                tint = Color(0xFF00E5FF),
+                                tint = HexShardTealLight,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -2398,13 +2409,13 @@ fun MessageBubble(
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = "Unverified Signature",
-                        tint = Color(0xFFFF9800),
+                        tint = HexWarning,
                         modifier = Modifier.size(11.dp)
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
                         text = "Unverified",
-                        color = Color(0xFFFF9800),
+                        color = HexWarning,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -2423,7 +2434,7 @@ fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isDark) Color(0xFF1E1E1E) else Color(0xFFF0F0F0))
+            .background(if (isDark) HexDarkSurfaceElevated else HexLightSurfaceInput)
             .padding(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2467,7 +2478,7 @@ fun LocationMessagePayload(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isDark) Color(0xFF1E1E1E) else Color(0xFFF0F0F0),
+        color = if (isDark) HexDarkSurfaceElevated else HexLightSurfaceInput,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = locationData != null) {
@@ -2512,7 +2523,7 @@ fun LocationMessagePayload(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (isRussianLocal) "Геолокация" else "Shared Location",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     color = txtColor
                 )
@@ -2707,7 +2718,7 @@ fun InputBarLayout(
                     modifier = Modifier
                         .size(38.dp)
                         .background(
-                            if (isDark) Color(0xFF1F1F1F) else Color(0xFFEDEDED),
+                            if (isDark) DarkBgActive else LightBgActive,
                             shape = CircleShape
                         )
                         .testTag("attachment_btn")
@@ -2723,7 +2734,7 @@ fun InputBarLayout(
                 DropdownMenu(
                     expanded = showAttachmentMenu,
                     onDismissRequest = { showAttachmentMenu = false },
-                    modifier = Modifier.background(if (isDark) Color(0xFF1E1E1E) else Color.White)
+                    modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
                 ) {
                     DropdownMenuItem(
                         text = { Text("${strings.photo} / ${strings.video}", color = txtMain) },
@@ -2764,7 +2775,7 @@ fun InputBarLayout(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(if (isDark) Color(0xFF151515) else Color(0xFFF1F1F1))
+                    .background(if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput)
                     .border(
                         width = 1.dp,
                         color = if (text.isNotBlank() || isRecording) SpotifyGreen.copy(alpha = 0.5f) else border,
@@ -2857,6 +2868,7 @@ fun InputBarLayout(
             if (text.isNotBlank()) {
                 val animScale by animateFloatAsState(
                     targetValue = if (isEnabled) 1.0f else 0.85f,
+                    animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
                     label = "btn_scale"
                 )
 
@@ -2875,7 +2887,7 @@ fun InputBarLayout(
                         .size(38.dp)
                         .graphicsLayer(scaleX = animScale, scaleY = animScale)
                         .background(
-                            if (isEnabled) SpotifyGreen else if (isDark) Color(0xFF242424) else Color(0xFFE0E0E0),
+                            if (isEnabled) SpotifyGreen else if (isDark) HexDarkSurfaceHover else HexLightBorder,
                             shape = CircleShape
                         )
                         .testTag("send_message_btn")
@@ -2883,7 +2895,7 @@ fun InputBarLayout(
                     Icon(
                         imageVector = Icons.Default.Send,
                         contentDescription = "Send message",
-                        tint = if (isEnabled) Color.White else if (isDark) Color(0xFF555555) else Color(0xFFAAAAAA),
+                        tint = if (isEnabled) Color.White else if (isDark) HexTextTertiary else HexLightTextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -2949,7 +2961,7 @@ fun InputBarLayout(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (strings == RussianStrings) "Отправить геопозицию" else "Share Location",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             },
@@ -3018,7 +3030,7 @@ fun InputBarLayout(
                     Text(
                         text = if (strings == RussianStrings) "Отправить" else "Send Location",
                         color = Color.Black,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             },
@@ -3052,7 +3064,7 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
                 .widthIn(max = 300.dp)
                 .height(168.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .shadow(4.dp, RoundedCornerShape(16.dp)),
+                .border(1.dp, HexDarkBorder, RoundedCornerShape(16.dp)),
             contentScale = ContentScale.Crop
         )
 
@@ -3066,7 +3078,7 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
             text = strings.welcomeHexShard,
             color = txtMain,
             fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.SansSerif,
             textAlign = TextAlign.Center
         )
@@ -3104,7 +3116,7 @@ fun NewChatDialog(
             Text(
                 strings.newChat,
                 color = txtMain,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 fontSize = 18.sp
             )
         },

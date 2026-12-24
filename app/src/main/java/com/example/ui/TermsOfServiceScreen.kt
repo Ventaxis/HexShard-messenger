@@ -27,7 +27,7 @@ fun TermsOfServiceScreen(onBack: () -> Unit) {
                 title = { 
                     Text(
                         strings.termsService,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexTextPrimary
                     ) 
                 },
@@ -61,7 +61,7 @@ fun TermsOfServiceScreen(onBack: () -> Unit) {
             Text(
                 text = strings.termsService,
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = HexTextPrimary
             )
             Text(
@@ -82,7 +82,7 @@ fun TermsOfServiceScreen(onBack: () -> Unit) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = section.title,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = HexShardTeal
                         )

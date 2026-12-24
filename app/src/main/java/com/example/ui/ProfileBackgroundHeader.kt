@@ -104,8 +104,8 @@ fun ProfileBackgroundHeader(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF0F1E17),
-                                Color(0xFF10191F),
+                                HexDarkSurface,
+                                HexDarkSurfaceElevated,
                                 HexDarkBg
                             )
                         )
@@ -188,7 +188,7 @@ fun ProfileBackgroundHeader(
                     Text(
                         text = name.take(2).uppercase().ifBlank { "HX" },
                         fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexShardOnTealContainer
                     )
                 }
@@ -200,7 +200,7 @@ fun ProfileBackgroundHeader(
             Text(
                 text = name.ifBlank { "User" },
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = HexTextPrimary
             )
 
@@ -220,7 +220,7 @@ fun ProfileBackgroundHeader(
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = HexShardTeal,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
             }
 

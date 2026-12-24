@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.SecurePrefsManager
+import com.example.ui.theme.*
 import com.example.network.supabase.ChallengeVerifyResult
 import com.example.network.supabase.SignInResult
 import com.example.network.supabase.SignUpResult
@@ -67,26 +70,13 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun AnimatedCrystalLogo(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 140.dp) {
-    val infiniteTransition = rememberInfiniteTransition(label = "emblem_anim")
-    
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    val entranceScale = remember { Animatable(0.2f) }
+    // One calm entrance: fades and settles. No looping pulse; a still logo is
+    // quieter and saves the compositor from redrawing forever.
+    val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        entranceScale.animateTo(
+        entrance.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                stiffness = 500f,
-                dampingRatio = 0.65f
-            )
+            animationSpec = tween(durationMillis = HexMotion.SCREEN_MS, easing = HexMotion.Easing)
         )
     }
 
@@ -94,8 +84,10 @@ fun AnimatedCrystalLogo(modifier: Modifier = Modifier, size: androidx.compose.ui
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                scaleX = entranceScale.value * pulse
-                scaleY = entranceScale.value * pulse
+                alpha = entrance.value
+                val s = 0.92f + 0.08f * entrance.value
+                scaleX = s
+                scaleY = s
             },
         contentAlignment = Alignment.Center
     ) {
@@ -117,54 +109,61 @@ fun GradientButton(
     isLoading: Boolean = false,
     leadingIcon: @Composable (() -> Unit)? = null
 ) {
-    val gradient = Brush.horizontalGradient(
-        colors = listOf(Color(0xFF03A062), Color(0xFF027A4B))
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing),
+        label = "auth_btn_press"
     )
+    val container by animatedHexColor(
+        target = if (enabled) HexShardTeal else HexDarkSurfaceHover,
+        durationMs = HexMotion.ENTER_MS,
+        label = "auth_btn_color"
+    )
+
     Button(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(50.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         enabled = enabled && !isLoading,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent
+            containerColor = container,
+            disabledContainerColor = HexDarkSurfaceHover,
+            contentColor = Color.White,
+            disabledContentColor = HexTextTertiary
         ),
-        contentPadding = PaddingValues()
+        interactionSource = interactionSource,
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    if (enabled) gradient else Brush.linearGradient(listOf(Color(0xFF232332), Color(0xFF232332))),
-                    RoundedCornerShape(14.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    if (leadingIcon != null) {
-                        leadingIcon()
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (enabled) Color.White else Color(0xFF7A7A8E),
-                        letterSpacing = 0.5.sp
-                    )
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = Color.White,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (leadingIcon != null) {
+                    leadingIcon()
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
+                Text(
+                    text = text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (enabled) Color.White else HexTextTertiary,
+                    letterSpacing = 0.sp
+                )
             }
         }
     }
@@ -219,15 +218,15 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
     }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = Color(0xFF03A062),
-        unfocusedBorderColor = Color(0xFF252538),
+        focusedBorderColor = HexShardTeal,
+        unfocusedBorderColor = HexDarkBorder,
         focusedTextColor = Color.White,
         unfocusedTextColor = Color.White,
-        focusedLabelColor = Color(0xFF03A062),
-        unfocusedLabelColor = Color(0xFF8B8B9E),
-        cursorColor = Color(0xFF03A062),
-        focusedContainerColor = Color(0xFF12121C),
-        unfocusedContainerColor = Color(0xFF0F0F18)
+        focusedLabelColor = HexShardTeal,
+        unfocusedLabelColor = HexTextSecondary,
+        cursorColor = HexShardTeal,
+        focusedContainerColor = HexDarkSurfaceInput,
+        unfocusedContainerColor = HexDarkSurface
     )
 
     var reservedNumber by remember { mutableStateOf<String?>(null) }
@@ -427,7 +426,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0D0F12)) {
+    Surface(modifier = Modifier.fillMaxSize(), color = HexDarkBg) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -445,15 +444,16 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
 
             Text(
                 text = "HexShard",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                letterSpacing = 2.sp
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                color = HexTextPrimary,
+                letterSpacing = 0.sp
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = strings.authSubtitle,
                 fontSize = 13.sp,
-                color = Color(0xFF8B8B9E),
+                color = HexTextSecondary,
                 fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
             )
 
@@ -464,15 +464,15 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF331111), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFEF4444), RoundedCornerShape(12.dp))
+                        .background(HexDanger.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .border(1.dp, HexDanger, RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = Color(0xFFEF4444),
+                            tint = HexDanger,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -482,7 +482,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             } else {
                                 "Supabase anon key is missing! Authentication is unavailable. Rebuild APK with SUPABASE_ANON_KEY."
                             },
-                            color = Color(0xFFFCA5A5),
+                            color = Color(0xFFF3B4B0),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -499,18 +499,26 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (i in 1..4) {
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (i == currentStep) 28.dp else 16.dp,
+                            animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
+                            label = "auth_step_dot_$i"
+                        )
+                        val dotColor by animatedHexColor(
+                            target = when {
+                                i == currentStep -> HexShardTeal
+                                i < currentStep -> HexShardTealHover
+                                else -> HexDarkBorder
+                            },
+                            durationMs = HexMotion.ENTER_MS,
+                            label = "auth_step_dot_color_$i"
+                        )
                         Box(
                             modifier = Modifier
-                                .width(if (i == currentStep) 28.dp else 16.dp)
+                                .width(dotWidth)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    when {
-                                        i == currentStep -> Color(0xFF03A062)
-                                        i < currentStep -> Color(0xFF027A4B)
-                                        else -> Color(0xFF252538)
-                                    }
-                                )
+                                .background(dotColor)
                         )
                     }
                 }
@@ -520,11 +528,18 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
             AnimatedContent(
                 targetState = currentStep,
                 transitionSpec = {
-                    if (targetState > initialState) {
-                        (slideInHorizontally { it } + fadeIn()).togetherWith(slideOutHorizontally { -it } + fadeOut())
-                    } else {
-                        (slideInHorizontally { -it } + fadeIn()).togetherWith(slideOutHorizontally { it } + fadeOut())
-                    }.using(SizeTransform(clip = false))
+                    val forward = targetState > initialState
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(durationMillis = HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+                    ) { width -> if (forward) width / 6 else -width / 6 } + fadeIn(
+                        animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                    )
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                    ) { width -> if (forward) -width / 6 else width / 6 } + fadeOut(
+                        animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing)
+                    )
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "auth_steps"
             ) { step ->
@@ -540,48 +555,42 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .background(Color(0xFF14141E), RoundedCornerShape(14.dp))
-                                    .border(1.dp, Color(0xFF252538), RoundedCornerShape(14.dp))
+                                    .background(HexDarkSurface, RoundedCornerShape(14.dp))
+                                    .border(1.dp, HexDarkBorder, RoundedCornerShape(14.dp))
                                     .padding(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selectedTab == 0) Color(0xFF03A062) else Color.Transparent)
-                                        .clickable {
-                                            selectedTab = 0
-                                            errorMessage = null
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = strings.signUpTab,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selectedTab == 0) Color.White else Color(0xFF8B8B9E)
+                                for (tab in 0..1) {
+                                    val active = selectedTab == tab
+                                    val tabBg by animatedHexColor(
+                                        target = if (active) HexShardTealContainer else Color.Transparent,
+                                        durationMs = HexMotion.ENTER_MS,
+                                        label = "auth_tab_bg_$tab"
                                     )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selectedTab == 1) Color(0xFF03A062) else Color.Transparent)
-                                        .clickable {
-                                            selectedTab = 1
-                                            errorMessage = null
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = strings.signInTab,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selectedTab == 1) Color.White else Color(0xFF8B8B9E)
+                                    val tabText by animatedHexColor(
+                                        target = if (active) HexShardOnTealContainer else HexTextSecondary,
+                                        durationMs = HexMotion.ENTER_MS,
+                                        label = "auth_tab_text_$tab"
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tabBg)
+                                            .clickable {
+                                                selectedTab = tab
+                                                errorMessage = null
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (tab == 0) strings.signUpTab else strings.signInTab,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                            color = tabText
+                                        )
+                                    }
                                 }
                             }
 
@@ -596,11 +605,11 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Icon(
                                         Icons.Default.Person,
                                         contentDescription = null,
-                                        tint = Color(0xFF8B8B9E),
+                                        tint = HexTextSecondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
-                                placeholder = { Text("username", color = Color(0xFF555566)) },
+                                placeholder = { Text("username", color = HexTextTertiary) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Ascii,
@@ -618,12 +627,12 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 value = passwordInput,
                                 onValueChange = { passwordInput = it },
                                 label = { Text(strings.passwordLabel) },
-                                placeholder = { Text(strings.passwordPlaceholder, color = Color(0xFF555566)) },
+                                placeholder = { Text(strings.passwordPlaceholder, color = HexTextTertiary) },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.Lock,
                                         contentDescription = null,
-                                        tint = Color(0xFF8B8B9E),
+                                        tint = HexTextSecondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
@@ -632,7 +641,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Icon(
                                             imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                             contentDescription = null,
-                                            tint = Color(0xFF8B8B9E)
+                                            tint = HexTextSecondary
                                         )
                                     }
                                 },
@@ -661,7 +670,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Icon(
                                             Icons.Default.Lock,
                                             contentDescription = null,
-                                            tint = Color(0xFF8B8B9E),
+                                            tint = HexTextSecondary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     },
@@ -670,7 +679,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             Icon(
                                                 imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                                 contentDescription = null,
-                                                tint = Color(0xFF8B8B9E)
+                                                tint = HexTextSecondary
                                             )
                                         }
                                     },
@@ -694,7 +703,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = msg,
-                                    color = Color(0xFFFF5252),
+                                    color = HexDanger,
                                     fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -711,15 +720,15 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Icon(
                                             Icons.AutoMirrored.Filled.ArrowForward,
                                             contentDescription = null,
-                                            tint = Color(0xFF03A062),
+                                            tint = HexShardTeal,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isRussian) "Перейти ко входу" else "Switch to Sign In",
-                                            color = Color(0xFF03A062),
+                                            color = HexShardTeal,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -729,15 +738,15 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFF2A1F0D), RoundedCornerShape(10.dp))
-                                            .border(1.dp, Color(0xFFD97706), RoundedCornerShape(10.dp))
+                                            .background(HexWarning.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                                            .border(1.dp, HexWarning.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                             .padding(10.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.Top) {
                                             Icon(
                                                 Icons.Default.Info,
                                                 contentDescription = null,
-                                                tint = Color(0xFFFBBF24),
+                                                tint = HexWarning,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -747,7 +756,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 } else {
                                                     "Tip: Supabase requires email verification. Turn off 'Confirm email' in Supabase Dashboard (Authentication -> Providers -> Email) or verify your account."
                                                 },
-                                                color = Color(0xFFFDE68A),
+                                                color = HexWarning,
                                                 fontSize = 12.sp,
                                                 lineHeight = 16.sp
                                             )
@@ -774,21 +783,21 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF101018), RoundedCornerShape(12.dp))
-                                    .border(1.dp, Color(0xFF1F1F2C), RoundedCornerShape(12.dp))
+                                    .background(HexDarkSurface, RoundedCornerShape(12.dp))
+                                    .border(1.dp, HexDarkBorder, RoundedCornerShape(12.dp))
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     Icons.Default.Shield,
                                     contentDescription = null,
-                                    tint = Color(0xFF03A062),
+                                    tint = HexShardTeal,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = strings.guestNotice,
-                                    color = Color(0xFF8B8B9E),
+                                    color = HexTextSecondary,
                                     fontSize = 11.sp,
                                     lineHeight = 15.sp
                                 )
@@ -806,14 +815,14 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 modifier = Modifier
                                     .size(54.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF101C2B))
-                                    .border(1.dp, Color(0xFF2990D6), CircleShape),
+                                    .background(HexShardTealDim)
+                                    .border(1.dp, HexShardTeal, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Default.Send,
                                     contentDescription = null,
-                                    tint = Color(0xFF2990D6),
+                                    tint = HexShardTeal,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -823,7 +832,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.telegramBindingTitle,
                                 fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White
                             )
 
@@ -832,7 +841,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.telegramBindingDesc,
                                 fontSize = 13.sp,
-                                color = Color(0xFF8B8B9E),
+                                color = HexTextSecondary,
                                 lineHeight = 18.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -843,8 +852,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF0F1522)),
-                                border = BorderStroke(1.dp, Color(0xFF2990D6).copy(alpha = 0.5f))
+                                colors = CardDefaults.cardColors(containerColor = HexDarkSurface),
+                                border = BorderStroke(1.dp, HexShardTeal.copy(alpha = 0.5f))
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -859,19 +868,19 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Text(
                                             text = strings.accountIdLabel.uppercase(),
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF2990D6),
+                                            fontWeight = FontWeight.Medium,
+                                            color = HexShardTeal,
                                             letterSpacing = 1.sp
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = Color(0xFF1B2838)
+                                            color = HexShardTealContainer
                                         ) {
                                             Text(
                                                 text = if (isRussian) "УНИКАЛЬНЫЙ ID" else "UNIQUE ID",
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF64B5F6),
+                                                fontWeight = FontWeight.Medium,
+                                                color = HexShardTealLight,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -882,7 +891,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFF080C14), RoundedCornerShape(8.dp))
+                                            .background(HexDarkBg, RoundedCornerShape(8.dp))
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -890,7 +899,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             text = assignedAccountId.ifBlank { "account-id-pending" },
                                             fontSize = 13.sp,
                                             fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Medium,
                                             color = Color.White,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -911,7 +920,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             Icon(
                                                 imageVector = Icons.Default.ContentCopy,
                                                 contentDescription = strings.copyAccountId,
-                                                tint = Color(0xFF2990D6),
+                                                tint = HexShardTeal,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -925,8 +934,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF101520)),
-                                border = BorderStroke(1.dp, if (telegramVerified) Color(0xFF03A062) else Color(0xFF222232))
+                                colors = CardDefaults.cardColors(containerColor = HexDarkSurface),
+                                border = BorderStroke(1.dp, if (telegramVerified) HexShardTeal else HexDarkSurfaceElevated)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -942,13 +951,13 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .clip(CircleShape)
-                                                .background(if (telegramVerified) Color(0xFF1B382B) else Color(0xFF1A2A38)),
+                                                .background(if (telegramVerified) HexShardTealContainer else HexDarkSurfaceElevated),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = if (telegramVerified) Icons.Default.Check else Icons.Default.Send,
                                                 contentDescription = null,
-                                                tint = if (telegramVerified) Color(0xFF03A062) else Color(0xFF2990D6),
+                                                tint = if (telegramVerified) HexShardTeal else HexShardTeal,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -958,9 +967,9 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = if (telegramVerified) strings.telegramConnected else "@HexShardBot",
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.Medium,
                                                 fontSize = 15.sp,
-                                                color = if (telegramVerified) Color(0xFF03A062) else Color.White
+                                                color = if (telegramVerified) HexShardTeal else Color.White
                                             )
                                             Text(
                                                 text = if (telegramVerified) {
@@ -969,7 +978,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                     if (isRussian) "Отправьте ID боту и введите полученный код" else "Send ID to bot and enter received code"
                                                 },
                                                 fontSize = 12.sp,
-                                                color = Color(0xFF8B8B9E)
+                                                color = HexTextSecondary
                                             )
                                         }
                                     }
@@ -992,8 +1001,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 .fillMaxWidth()
                                                 .height(46.dp),
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, Color(0xFF2990D6)),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF2990D6))
+                                            border = BorderStroke(1.dp, HexShardTeal),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HexShardTeal)
                                         ) {
                                             Icon(
                                                 Icons.Default.Send,
@@ -1004,7 +1013,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             Text(
                                                 text = strings.telegramBotButton,
                                                 fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.Medium
                                             )
                                         }
 
@@ -1021,7 +1030,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                     val digits = it.filter { ch -> ch.isDigit() }
                                                     if (digits.length <= 6) telegramCodeInput = digits
                                                 },
-                                                placeholder = { Text("482913", color = Color(0xFF555566), fontSize = 14.sp, fontFamily = FontFamily.Monospace) },
+                                                placeholder = { Text("482913", color = HexTextTertiary, fontSize = 14.sp, fontFamily = FontFamily.Monospace) },
                                                 singleLine = true,
                                                 keyboardOptions = KeyboardOptions(
                                                     keyboardType = KeyboardType.Number,
@@ -1041,9 +1050,9 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 enabled = telegramCodeInput.length == 6 && !isLoading,
                                                 modifier = Modifier.height(50.dp),
                                                 shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2990D6))
+                                                colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal)
                                             ) {
-                                                Text(strings.verifyCode, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                Text(strings.verifyCode, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                             }
                                         }
 
@@ -1075,13 +1084,13 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                     Icons.Default.Refresh,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
-                                                    tint = Color(0xFF2990D6)
+                                                    tint = HexShardTeal
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     text = if (isRussian) "Запросить новый код" else "Request new code",
                                                     fontSize = 12.sp,
-                                                    color = Color(0xFF2990D6)
+                                                    color = HexShardTeal
                                                 )
                                             }
                                         }
@@ -1093,7 +1102,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = msg,
-                                    color = Color(0xFFFF5252),
+                                    color = HexDanger,
                                     fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1120,7 +1129,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 ) {
                                     Text(
                                         text = strings.skipTelegramForNow,
-                                        color = Color(0xFF8B8B9E),
+                                        color = HexTextSecondary,
                                         fontSize = 13.sp
                                     )
                                 }
@@ -1137,7 +1146,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.privateIdentityTitle,
                                 fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White
                             )
 
@@ -1146,7 +1155,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.privateIdentityDesc,
                                 fontSize = 13.sp,
-                                color = Color(0xFF8B8B9E),
+                                color = HexTextSecondary,
                                 lineHeight = 18.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -1157,8 +1166,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF13131D)),
-                                border = BorderStroke(1.dp, Color(0xFF252538))
+                                colors = CardDefaults.cardColors(containerColor = HexDarkSurface),
+                                border = BorderStroke(1.dp, HexDarkBorder)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -1169,8 +1178,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Text(
                                         text = strings.virtualNumberLabel.uppercase(),
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF03A062),
+                                        fontWeight = FontWeight.Medium,
+                                        color = HexShardTeal,
                                         letterSpacing = 1.2.sp
                                     )
 
@@ -1180,16 +1189,16 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFF0A0A10), RoundedCornerShape(12.dp))
-                                            .border(1.dp, Color(0xFF222232), RoundedCornerShape(12.dp))
+                                            .background(HexDarkBg, RoundedCornerShape(12.dp))
+                                            .border(1.dp, HexDarkSurfaceElevated, RoundedCornerShape(12.dp))
                                             .padding(horizontal = 14.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "+999",
                                             fontSize = 20.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF03A062),
+                                            fontWeight = FontWeight.Medium,
+                                            color = HexShardTeal,
                                             fontFamily = FontFamily.Monospace
                                         )
 
@@ -1205,14 +1214,14 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 }
                                             },
                                             singleLine = true,
-                                            placeholder = { Text("XXXXXXXX", color = Color(0xFF444455)) },
+                                            placeholder = { Text("XXXXXXXX", color = HexTextTertiary) },
                                             keyboardOptions = KeyboardOptions(
                                                 keyboardType = KeyboardType.Number,
                                                 imeAction = ImeAction.Done
                                             ),
                                             textStyle = androidx.compose.ui.text.TextStyle(
                                                 fontSize = 19.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.Medium,
                                                 color = Color.White,
                                                 fontFamily = FontFamily.Monospace,
                                                 letterSpacing = 1.5.sp
@@ -1234,7 +1243,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
                                                     contentDescription = "Clear",
-                                                    tint = Color(0xFF8B8B9E),
+                                                    tint = HexTextSecondary,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -1250,7 +1259,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             Icon(
                                                 imageVector = Icons.Default.Refresh,
                                                 contentDescription = strings.generateNumber,
-                                                tint = Color(0xFF03A062),
+                                                tint = HexShardTeal,
                                                 modifier = Modifier.size(24.dp)
                                             )
                                         }
@@ -1263,7 +1272,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Text(
                                         text = if (raw8DigitsInput.length == 8) formattedPreview else if (strings == RussianStrings) "Введите 8 цифр или нажмите ⟳" else "Enter 8 digits or tap ⟳",
                                         fontSize = 14.sp,
-                                        color = if (raw8DigitsInput.length == 8) Color(0xFF03A062) else Color(0xFF8B8B9E),
+                                        color = if (raw8DigitsInput.length == 8) HexShardTeal else HexTextSecondary,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
@@ -1275,15 +1284,15 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF1B1B26), RoundedCornerShape(12.dp))
-                                    .border(1.dp, Color(0xFF2E2E40), RoundedCornerShape(12.dp))
+                                    .background(HexDarkSurfaceElevated, RoundedCornerShape(12.dp))
+                                    .border(1.dp, HexDarkBorder, RoundedCornerShape(12.dp))
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Icon(
                                     Icons.Default.Info,
                                     contentDescription = null,
-                                    tint = Color(0xFFFFB74D),
+                                    tint = HexWarning,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .padding(top = 1.dp)
@@ -1291,7 +1300,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = strings.virtualNumberWarning,
-                                    color = Color(0xFFB0B0C2),
+                                    color = HexTextSecondary,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp
                                 )
@@ -1301,7 +1310,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = msg,
-                                    color = Color(0xFFFF5252),
+                                    color = HexDanger,
                                     fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1323,7 +1332,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             ) {
                                 Text(
                                     text = strings.skipPrivateNumber,
-                                    color = Color(0xFF8B8B9E),
+                                    color = HexTextSecondary,
                                     fontSize = 13.sp
                                 )
                             }
@@ -1340,14 +1349,14 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 modifier = Modifier
                                     .size(64.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF1B382B))
-                                    .border(1.5.dp, Color(0xFF03A062), CircleShape),
+                                    .background(HexShardTealContainer)
+                                    .border(1.5.dp, HexShardTeal, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF03A062),
+                                    tint = HexShardTeal,
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
@@ -1357,7 +1366,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.accountReadyTitle,
                                 fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White
                             )
 
@@ -1366,7 +1375,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Text(
                                 text = strings.accountReadyDesc,
                                 fontSize = 13.sp,
-                                color = Color(0xFF8B8B9E),
+                                color = HexTextSecondary,
                                 lineHeight = 18.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -1377,8 +1386,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF14141E)),
-                                border = BorderStroke(1.dp, Color(0xFF252538))
+                                colors = CardDefaults.cardColors(containerColor = HexDarkSurface),
+                                border = BorderStroke(1.dp, HexDarkBorder)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -1391,18 +1400,18 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(strings.username, fontSize = 13.sp, color = Color(0xFF8B8B9E))
+                                        Text(strings.username, fontSize = 13.sp, color = HexTextSecondary)
                                         Text(
                                             text = "@${assignedUsername.ifBlank { usernameInput.trim().removePrefix("@") }}",
                                             fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             color = Color.White
                                         )
                                     }
 
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 12.dp),
-                                        color = Color(0xFF222232)
+                                        color = HexDarkSurfaceElevated
                                     )
 
                                     // Private Virtual Number (Optional)
@@ -1411,19 +1420,19 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(strings.privateNumberLabel, fontSize = 13.sp, color = Color(0xFF8B8B9E))
+                                        Text(strings.privateNumberLabel, fontSize = 13.sp, color = HexTextSecondary)
                                         Text(
                                             text = if (confirmedVirtualNumber.isNotBlank()) confirmedVirtualNumber else strings.notAssigned,
                                             fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             fontFamily = if (confirmedVirtualNumber.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                                            color = if (confirmedVirtualNumber.isNotBlank()) Color(0xFF03A062) else Color(0xFF8B8B9E)
+                                            color = if (confirmedVirtualNumber.isNotBlank()) HexShardTeal else HexTextSecondary
                                         )
                                     }
 
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 12.dp),
-                                        color = Color(0xFF222232)
+                                        color = HexDarkSurfaceElevated
                                     )
 
                                     // Security Status
@@ -1435,17 +1444,17 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                         Text(
                                             text = if (isRussian) "Безопасность" else "Security",
                                             fontSize = 13.sp,
-                                            color = Color(0xFF8B8B9E)
+                                            color = HexTextSecondary
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = if (telegramVerified) Color(0xFF1B382B) else Color(0xFF222232)
+                                            color = if (telegramVerified) HexShardTealContainer else HexDarkSurfaceElevated
                                         ) {
                                             Text(
                                                 text = if (telegramVerified) strings.telegramConnected else strings.telegramNotConnected,
                                                 fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (telegramVerified) Color(0xFF03A062) else Color(0xFF8B8B9E),
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (telegramVerified) HexShardTeal else HexTextSecondary,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
@@ -1478,7 +1487,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
             title = {
                 Text(
                     if (isRussian) "Восстановление ключей E2EE" else "E2EE Key Recovery",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = Color.White
                 )
             },
@@ -1490,7 +1499,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                         else
                             "A cloud backup of your encryption keys was found. Enter your recovery passphrase to restore your chat history.",
                         fontSize = 13.sp,
-                        color = Color(0xFFA0A5B5)
+                        color = HexTextSecondary
                     )
                     OutlinedTextField(
                         value = recoveryPassphrase,
@@ -1531,7 +1540,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF03A062)),
+                    colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal),
                     enabled = !isRecoveringKeys && recoveryPassphrase.isNotBlank()
                 ) {
                     if (isRecoveringKeys) {
@@ -1548,10 +1557,10 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                         onAuthComplete()
                     }
                 ) {
-                    Text(if (isRussian) "Пропустить" else "Skip", color = Color(0xFFA0A5B5))
+                    Text(if (isRussian) "Пропустить" else "Skip", color = HexTextSecondary)
                 }
             },
-            containerColor = Color(0xFF161820)
+            containerColor = HexDarkSurfaceElevated
         )
     }
 }

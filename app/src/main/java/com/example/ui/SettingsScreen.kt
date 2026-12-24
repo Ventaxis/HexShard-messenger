@@ -270,14 +270,14 @@ fun SettingsScreen(
                                 Text(
                                     text = strings.accountIdLabel,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = accountId.ifBlank { "—" },
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                             IconButton(
@@ -523,7 +523,7 @@ fun SettingsScreen(
                 backupStatusMessage = null
                 backupPassphrase = ""
             },
-            title = { Text(strings.privacySecurity, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.privacySecurity, fontWeight = FontWeight.Medium) },
             text = {
                 Column(
                     modifier = Modifier
@@ -533,7 +533,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = if (isRu) "Криптография и хранилище" else "Cryptography & Vault",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -549,7 +549,7 @@ fun SettingsScreen(
 
                     Text(
                         text = if (isRu) "Облачное хранилище ключей (парольная фраза)" else "Cloud E2EE Key Vault (Recovery Passphrase)",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -573,7 +573,7 @@ fun SettingsScreen(
                         Text(
                             text = backupStatusMessage ?: "",
                             fontSize = 12.sp,
-                            color = if (backupStatusMessage?.contains("fail", ignoreCase = true) == true || backupStatusMessage?.contains("error", ignoreCase = true) == true) MaterialTheme.colorScheme.error else Color(0xFF03A062)
+                            color = if (backupStatusMessage?.contains("fail", ignoreCase = true) == true || backupStatusMessage?.contains("error", ignoreCase = true) == true) MaterialTheme.colorScheme.error else HexShardTeal
                         )
                     }
 
@@ -652,7 +652,7 @@ fun SettingsScreen(
 
                     Text(
                         text = if (isRu) "Локальный архив (.hexbak)" else "Local File Archive (.hexbak)",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -746,7 +746,7 @@ fun SettingsScreen(
     if (showNotificationsDialog) {
         AlertDialog(
             onDismissRequest = { showNotificationsDialog = false },
-            title = { Text(strings.notifications, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.notifications, fontWeight = FontWeight.Medium) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -834,7 +834,7 @@ fun SettingsScreen(
     if (showStorageDialog) {
         AlertDialog(
             onDismissRequest = { showStorageDialog = false },
-            title = { Text(strings.storageData, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.storageData, fontWeight = FontWeight.Medium) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -846,7 +846,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(if (isRu) "Временный кэш" else "Temporary Cache", fontSize = 14.sp)
-                        Text(cacheSizeMb, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(cacheSizeMb, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                     }
 
                     Button(
@@ -874,7 +874,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(if (isRu) "Локальное хранилище" else "Local Vault Storage", fontSize = 14.sp)
-                        Text("SQLCipher AES-256", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        Text("SQLCipher AES-256", fontWeight = FontWeight.Medium, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     Text(
                         text = if (isRu) "Зашифрованная локальная база SQLite, ключ хранится в Android KeyStore." else "Encrypted local SQLite database managed by Android KeyStore master key.",
@@ -922,7 +922,7 @@ fun SettingsScreen(
                             }
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(strings.systemDefault, fontSize = 16.sp, fontWeight = if (LocalizationManager.isSystemSelected) FontWeight.Bold else FontWeight.Normal)
+                        Text(strings.systemDefault, fontSize = 16.sp, fontWeight = if (LocalizationManager.isSystemSelected) FontWeight.Medium else FontWeight.Normal)
                     }
 
                     Row(
@@ -943,7 +943,7 @@ fun SettingsScreen(
                             }
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(strings.english, fontSize = 16.sp, fontWeight = if (!LocalizationManager.isSystemSelected && currentLang == AppLanguage.ENGLISH) FontWeight.Bold else FontWeight.Normal)
+                        Text(strings.english, fontSize = 16.sp, fontWeight = if (!LocalizationManager.isSystemSelected && currentLang == AppLanguage.ENGLISH) FontWeight.Medium else FontWeight.Normal)
                     }
 
                     Row(
@@ -964,7 +964,7 @@ fun SettingsScreen(
                             }
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(strings.russian, fontSize = 16.sp, fontWeight = if (!LocalizationManager.isSystemSelected && currentLang == AppLanguage.RUSSIAN) FontWeight.Bold else FontWeight.Normal)
+                        Text(strings.russian, fontSize = 16.sp, fontWeight = if (!LocalizationManager.isSystemSelected && currentLang == AppLanguage.RUSSIAN) FontWeight.Medium else FontWeight.Normal)
                     }
                 }
             },
@@ -1106,7 +1106,7 @@ fun SettingsScreen(
                                     text = strings.selectBirthDate,
                                     color = HexShardTeal,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.clickable { showDatePickerDialog = true }
                                 )
                             }
@@ -1140,14 +1140,14 @@ fun SettingsScreen(
                                 Text(
                                     text = if (privateVirtualNumber.isNotBlank()) privateVirtualNumber else strings.claimHexShardId,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     color = if (privateVirtualNumber.isNotBlank()) HexTextPrimary else HexShardTealLight
                                 )
                             }
                             Text(
                                 text = if (privateVirtualNumber.isNotBlank()) strings.reserveNewNumber else "+999",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexShardTealLight
                             )
                         }
@@ -1386,7 +1386,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.QrCode, contentDescription = null, tint = SpotifyGreen)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.profileQrCode, fontWeight = FontWeight.Bold)
+                    Text(strings.profileQrCode, fontWeight = FontWeight.Medium)
                 }
             },
             text = {
@@ -1416,7 +1416,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = name.ifBlank { username },
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 16.sp
                     )
                     Text(
@@ -1501,7 +1501,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = SpotifyGreen)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.scanQrTitle, fontWeight = FontWeight.Bold)
+                    Text(strings.scanQrTitle, fontWeight = FontWeight.Medium)
                 }
             },
             text = {
@@ -1578,20 +1578,20 @@ fun SettingsScreen(
                     if (profileData != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF12121D),
-                            border = BorderStroke(1.dp, Color(0xFF252538)),
+                            color = HexDarkSurfaceElevated,
+                            border = BorderStroke(1.dp, HexDarkBorder),
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = strings.serverVerifiedProfile,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     color = SpotifyGreen
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(text = profileData.displayName.ifBlank { "User" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
-                                Text(text = "ID: ${profileData.userId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF8B8B9E))
+                                Text(text = profileData.displayName.ifBlank { "User" }, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = Color.White)
+                                Text(text = "ID: ${profileData.userId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HexTextSecondary)
                                 if (profileData.hexNumber.isNotBlank()) {
                                     Text(text = "Number: ${profileData.hexNumber}", fontSize = 11.sp, color = SpotifyGreen)
                                 }
@@ -1599,7 +1599,7 @@ fun SettingsScreen(
                                     text = "E2E Identity Key: ${profileData.publicKey.take(16)}...",
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFF8B8B9E)
+                                    color = HexTextSecondary
                                 )
                             }
                         }
@@ -1678,7 +1678,7 @@ fun SettingsScreen(
                     Text(
                         strings.profile,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexTextPrimary
                     )
                 },
@@ -1771,7 +1771,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.claimHexShardId,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 14.sp,
                                 color = HexTextPrimary
                             )
@@ -1795,7 +1795,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text(strings.continueAction, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(strings.continueAction, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -1818,7 +1818,7 @@ fun SettingsScreen(
                         Text(
                             text = strings.profileDetails,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = HexShardTeal,
                             letterSpacing = 1.1.sp
                         )
@@ -1971,7 +1971,7 @@ fun SettingsScreen(
                             Text(
                                 text = "Telegram 2FA Gateway",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 color = HexTextPrimary
                             )
                             Text(
@@ -1994,7 +1994,7 @@ fun SettingsScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text(strings.connectTelegram, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(strings.connectTelegram, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         } else {
                             Icon(
@@ -2475,7 +2475,7 @@ fun SettingsScreen(
                                 creditVisualBitmap = null
                             },
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF14161A),
+                        color = HexDarkSurfaceElevated,
                         border = androidx.compose.foundation.BorderStroke(1.dp, HexDarkBorder)
                     ) {
                         Column(
@@ -2539,7 +2539,7 @@ fun ProfileInfoRow(
                             text = badge,
                             color = HexShardOnTealContainer,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }

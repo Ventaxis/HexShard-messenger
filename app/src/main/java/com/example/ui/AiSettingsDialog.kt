@@ -87,7 +87,7 @@ fun AiSettingsDialog(
                     text = t("Настройки ИИ", "AI settings"),
                     color = HexTextPrimary,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Medium
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -112,7 +112,7 @@ fun AiSettingsDialog(
                             text = t("Температура", "Temperature"),
                             color = HexTextPrimary,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
                         Text(
                             text = t(
@@ -130,7 +130,7 @@ fun AiSettingsDialog(
                         else String.format(Locale.US, "%.1f", temperature),
                         color = HexShardTealLight,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
                 Row(
@@ -164,7 +164,7 @@ fun AiSettingsDialog(
                     text = t("Уровень размышлений", "Reasoning level"),
                     color = HexTextPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = t(
@@ -221,7 +221,7 @@ fun AiSettingsDialog(
                     text = t("Дополнительные инструкции", "Extra instructions"),
                     color = HexTextPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = t(
@@ -296,7 +296,7 @@ fun AiSettingsDialog(
                             contentColor = HexTextPrimary
                         )
                     ) {
-                        Text(t("Сохранить", "Save"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(t("Сохранить", "Save"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
 

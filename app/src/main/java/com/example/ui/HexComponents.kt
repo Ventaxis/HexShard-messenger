@@ -29,18 +29,18 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 
 /**
- * Responsive physical reaction modifier on touch/click:
- * Scales to 0.98f on press within 100ms, restores immediately on release.
+ * Physical reaction on touch: a tiny scale-down that answers a press
+ * (120ms ease-out) and restores on release. No bounce, no overshoot.
  */
 fun Modifier.hexPressEffect(
-    pressedScale: Float = 0.975f,
+    pressedScale: Float = 0.97f,
     onClick: (() -> Unit)? = null
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing),
         label = "hex_press_scale"
     )
 
@@ -53,7 +53,7 @@ fun Modifier.hexPressEffect(
             if (onClick != null) {
                 Modifier.clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(color = HexShardTeal.copy(alpha = 0.2f)),
+                    indication = ripple(color = HexShardTeal.copy(alpha = 0.18f)),
                     onClick = onClick
                 )
             } else {
@@ -63,12 +63,12 @@ fun Modifier.hexPressEffect(
 }
 
 /**
- * Reusable Layered Dark Surface Card with subtle borders.
+ * Soft layered surface card: surface step + hairline, no shadow.
  */
 @Composable
 fun HexCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(18.dp),
     containerColor: Color = HexDarkSurface,
     borderColor: Color = HexDarkBorder,
     borderWidth: Dp = 1.dp,
@@ -92,7 +92,7 @@ fun HexCard(
 }
 
 /**
- * Primary Brand Button with smooth physical press reaction and loading state.
+ * Primary action. One accent, used rarely; height 50dp keeps it comfortable.
  */
 @Composable
 fun HexButton(
@@ -108,8 +108,8 @@ fun HexButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.975f else 1f,
-        animationSpec = tween(100),
+        targetValue = if (isPressed && enabled) 0.97f else 1f,
+        animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing),
         label = "btn_press"
     )
 
@@ -120,17 +120,17 @@ fun HexButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .height(48.dp),
+            .height(50.dp),
         enabled = enabled && !isLoading,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
-            disabledContainerColor = containerColor.copy(alpha = 0.4f),
+            disabledContainerColor = containerColor.copy(alpha = 0.35f),
             disabledContentColor = contentColor.copy(alpha = 0.5f)
         ),
         interactionSource = interactionSource,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
     ) {
         if (isLoading) {
             CircularProgressIndicator(
@@ -153,9 +153,9 @@ fun HexButton(
                 }
                 Text(
                     text = text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.2.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.sp
                 )
             }
         }
@@ -163,7 +163,7 @@ fun HexButton(
 }
 
 /**
- * Sleek Icon Button with minimum 48.dp touch target and subtle tactile press feedback.
+ * Icon button: 40dp visual box with a 48dp touch target via minimumInteractive size.
  */
 @Composable
 fun HexIconButton(
@@ -173,7 +173,7 @@ fun HexIconButton(
     modifier: Modifier = Modifier,
     tint: Color = HexTextPrimary,
     containerColor: Color = HexDarkSurfaceHover,
-    size: Dp = 38.dp,
+    size: Dp = 40.dp,
     iconSize: Dp = 18.dp
 ) {
     IconButton(
@@ -193,7 +193,7 @@ fun HexIconButton(
 }
 
 /**
- * Category/Section Header with muted uppercase typography.
+ * Section label: sentence case, secondary color, no tracked uppercase.
  */
 @Composable
 fun HexSectionHeader(
@@ -208,29 +208,19 @@ fun HexSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 3.dp, height = 12.dp)
-                    .background(HexShardTeal, RoundedCornerShape(2.dp))
-            )
-            Text(
-                text = title.uppercase(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HexTextSecondary,
-                letterSpacing = 0.sp
-            )
-        }
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = HexTextSecondary,
+            letterSpacing = 0.sp
+        )
         trailingContent?.invoke()
     }
 }
 
 /**
- * Brand-aligned Empty State with geometric detail, concise message, and primary CTA.
+ * Empty state: a quiet surface circle, one short line, one action.
  */
 @Composable
 fun HexEmptyState(
@@ -248,39 +238,21 @@ fun HexEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Geometric Emblem
         Box(
             modifier = Modifier
-                .size(76.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            HexShardTeal.copy(alpha = 0.16f),
-                            Color.Transparent
-                        )
-                    ),
-                    CircleShape
-                )
-                .background(HexDarkSurface, CircleShape)
-                .clip(CircleShape),
+                .size(72.dp)
+                .background(HexDarkSurfaceElevated, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(62.dp)
-                    .background(HexDarkSurfaceElevated, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = HexShardTeal,
-                        modifier = Modifier.size(28.dp)
-                    )
-                } else {
-                    HexagonLogo(size = 28.dp)
-                }
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = HexShardTeal,
+                    modifier = Modifier.size(26.dp)
+                )
+            } else {
+                HexagonLogo(size = 30.dp)
             }
         }
 
@@ -289,7 +261,6 @@ fun HexEmptyState(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
             color = HexTextPrimary,
             textAlign = TextAlign.Center
         )
@@ -316,7 +287,7 @@ fun HexEmptyState(
 }
 
 /**
- * Sleek Avatar with custom gradient or image, initials, and optional online dot.
+ * Avatar: initials on a tinted surface (real photo is rendered by the caller when available).
  */
 @Composable
 fun HexAvatar(
@@ -324,7 +295,7 @@ fun HexAvatar(
     isOnline: Boolean = false,
     size: Dp = 46.dp,
     modifier: Modifier = Modifier,
-    brush: Brush = Brush.linearGradient(listOf(HexShardTeal, HexShardTealDim)),
+    brush: Brush? = null,
     onClick: (() -> Unit)? = null
 ) {
     val clickModifier = if (onClick != null) {
@@ -337,15 +308,15 @@ fun HexAvatar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(brush, CircleShape)
+                .background(brush ?: SolidColor(HexShardTealDim), CircleShape)
                 .clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = initials.take(2).uppercase(),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (size.value * 0.36f).sp
+                color = HexShardOnTealContainer,
+                fontWeight = FontWeight.Medium,
+                fontSize = (size.value * 0.34f).sp
             )
         }
 
@@ -363,25 +334,25 @@ fun HexAvatar(
 }
 
 /**
- * Compact Pill Badge for unread count, AI label, or status.
+ * Quiet badge: small, tinted surface with accent text instead of a solid block.
  */
 @Composable
 fun HexBadge(
     text: String,
     modifier: Modifier = Modifier,
-    containerColor: Color = HexShardTeal,
-    textColor: Color = Color.White
+    containerColor: Color = HexShardTealContainer,
+    textColor: Color = HexShardOnTealContainer
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = containerColor
     ) {
         Text(
             text = text,
             color = textColor,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }

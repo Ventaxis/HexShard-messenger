@@ -70,7 +70,7 @@ fun UpdateCenterDialog(onDismiss: () -> Unit) {
                 )
                 update?.let {
                     Spacer(Modifier.height(18.dp))
-                    Text("HexShard ${it.versionName}", color = HexTextPrimary, fontWeight = FontWeight.Bold)
+                    Text("HexShard ${it.versionName}", color = HexTextPrimary, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         it.notes.ifBlank { if (isRu) "Исправления ошибок и улучшение стабильности." else "Bug fixes and stability improvements." },

@@ -131,7 +131,7 @@ private fun CallOverlayContent(
                         Text(
                             text = callInitials(peerName),
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 36.sp
                         )
                     }
@@ -140,7 +140,7 @@ private fun CallOverlayContent(
                 Text(
                     text = peerName,
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 24.sp,
                     maxLines = 1
                 )

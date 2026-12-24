@@ -32,6 +32,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+import com.example.ui.theme.*
 
 /**
  * Robust, lifecycle-aware looping muted WebM player for profile background headers.
@@ -106,7 +107,7 @@ fun WebmBackgroundPlayer(
 
     val sourcePath = localVideoPath
 
-    Box(modifier = modifier.background(Color(0xFF0F1418))) {
+    Box(modifier = modifier.background(HexDarkBg)) {
         if (sourcePath != null) {
             AndroidView(
                 factory = { ctx ->

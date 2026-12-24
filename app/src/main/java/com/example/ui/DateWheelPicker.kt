@@ -95,7 +95,7 @@ fun WheelColumn(
                     label = "wheelAlpha"
                 )
                 val fontSize = if (isSelected) 17.sp else 14.sp
-                val fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                val fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
                 val textColor = if (isSelected) HexShardTealLight else HexTextSecondary
 
                 Box(
@@ -176,7 +176,7 @@ fun BirthDateWheelPickerDialog(
                 Text(
                     text = strings.selectBirthDate,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexTextPrimary
                     )
                 )
@@ -198,7 +198,7 @@ fun BirthDateWheelPickerDialog(
                     Text(
                         text = previewDate,
                         color = HexShardTealLight,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
@@ -282,7 +282,7 @@ fun BirthDateWheelPickerDialog(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(strings.ok, fontWeight = FontWeight.Bold)
+                        Text(strings.ok, fontWeight = FontWeight.Medium)
                     }
                 }
             }

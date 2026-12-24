@@ -28,7 +28,7 @@ fun FaqScreen(onBack: () -> Unit) {
                 title = { 
                     Text(
                         strings.helpCenter,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = HexTextPrimary
                     ) 
                 },
@@ -70,7 +70,7 @@ fun FaqScreen(onBack: () -> Unit) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = entry.question,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = HexTextPrimary
                         )

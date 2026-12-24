@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.*
 import com.example.util.CountryData
 import com.example.util.CountryItem
 
@@ -45,7 +46,7 @@ fun CountryPickerDialog(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14141E),
+        containerColor = HexDarkSurface,
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -54,7 +55,7 @@ fun CountryPickerDialog(
                     .padding(vertical = 12.dp)
                     .width(40.dp)
                     .height(4.dp)
-                    .background(Color(0xFF2C2C3E), RoundedCornerShape(2.dp))
+                    .background(HexDarkSurfaceHover, RoundedCornerShape(2.dp))
             )
         }
     ) {
@@ -72,14 +73,14 @@ fun CountryPickerDialog(
                 Text(
                     text = strings.selectCountry,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = Color.White
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = strings.cancel,
-                        tint = Color(0xFF8B8B9E)
+                        tint = HexTextSecondary
                     )
                 }
             }
@@ -90,18 +91,18 @@ fun CountryPickerDialog(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(strings.searchCountry, color = Color(0xFF8B8B9E), fontSize = 14.sp) },
+                placeholder = { Text(strings.searchCountry, color = HexTextSecondary, fontSize = 14.sp) },
                 leadingIcon = {
-                    Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = Color(0xFF8B8B9E))
+                    Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = HexTextSecondary)
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF1DB954),
-                    unfocusedBorderColor = Color(0xFF2C2C3E),
+                    focusedBorderColor = HexShardTeal,
+                    unfocusedBorderColor = HexDarkSurfaceHover,
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    cursorColor = Color(0xFF1DB954)
+                    cursorColor = HexShardTeal
                 )
             )
 
@@ -138,11 +139,11 @@ fun CountryPickerDialog(
                         Text(
                             text = country.dialCode,
                             fontSize = 15.sp,
-                            color = Color(0xFF1DB954),
-                            fontWeight = FontWeight.SemiBold
+                            color = HexShardTeal,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    HorizontalDivider(color = Color(0xFF20202F), thickness = 0.5.dp)
+                    HorizontalDivider(color = HexDarkBorder, thickness = 0.5.dp)
                 }
             }
         }

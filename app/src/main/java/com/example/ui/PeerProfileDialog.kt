@@ -85,8 +85,8 @@ fun PeerProfileDialog(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            Color(0xFF1E3A2B),
-                                            Color(0xFF121212)
+                                            HexDarkSurfaceElevated,
+                                            HexDarkBg
                                         )
                                     )
                                 )
@@ -157,7 +157,7 @@ fun PeerProfileDialog(
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(SpotifyGreen, Color(0xFF00897B))
+                                            listOf(SpotifyGreen, HexShardTealDim)
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -165,7 +165,7 @@ fun PeerProfileDialog(
                                 Text(
                                     text = initials,
                                     color = Color.White,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 26.sp
                                 )
                             }
@@ -185,7 +185,7 @@ fun PeerProfileDialog(
                         Text(
                             text = profile.displayName.ifBlank { profile.username },
                             fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = txtMain,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -254,7 +254,7 @@ fun PeerProfileDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text(strings.continueAction, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(strings.continueAction, color = Color.White, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -302,7 +302,7 @@ private fun ProfileInfoRow(
                     text = value,
                     fontSize = 14.sp,
                     color = valueColor,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default
                 )
             }
