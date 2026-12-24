@@ -230,6 +230,11 @@ class SyncManager(
                 continue
             }
 
+            // Heal previously failed rows (tampered ciphertext / unaccepted rotation):
+            // sequence cursors never revisit old rows, so re-fetch them by server id and
+            // let processSingleMessageRecord re-decrypt them now that the key policy is fixed.
+            healFailedMessages(chat.id, currentUserId, baseUrl, anonKey, token)
+
             var maxSeq = chatDao.getMaxSequenceForConversation(convId, currentUserId) ?: 0L
             if (SecurePrefsManager.isConversationDeleted(ctx, currentUserId, convId)) {
                 maxSeq = maxOf(maxSeq, SecurePrefsManager.getConversationDeleteMarker(ctx, currentUserId, convId))
@@ -343,6 +348,56 @@ class SyncManager(
      * verification), [resolveOrCreateChat] (chat resolution) and
      * [persistMessageRecord] (persistence, under [syncMutex]).
      */
+    /**
+     * Re-fetches the server copies of locally failed rows (integrity_error /
+     * key_rotated) of one chat and runs them through the normal decrypt+persist path.
+     * [persistMessageRecord] rewrites such rows when decryption now succeeds.
+     */
+    private suspend fun healFailedMessages(
+        chatId: Int,
+        currentUserId: String,
+        baseUrl: String,
+        anonKey: String,
+        token: String
+    ) = withContext(Dispatchers.IO) {
+        val failedIds = try {
+            chatDao.getMessagesForChatForAccountList(chatId, currentUserId)
+                .filter {
+                    (it.status == com.example.crypto.CryptoTrustPolicy.STATUS_INTEGRITY_ERROR ||
+                        it.status == com.example.crypto.CryptoTrustPolicy.STATUS_KEY_ROTATED) &&
+                        it.serverMessageId.isNotBlank() &&
+                        SAFE_ID_REGEX.matches(it.serverMessageId)
+                }
+                .map { it.serverMessageId }
+                .distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (failedIds.isEmpty()) return@withContext
+
+        for (batch in failedIds.chunked(50)) {
+            val ids = batch.joinToString(",")
+            val url = "$baseUrl/rest/v1/messages?id=in.($ids)&order=sequence.asc&limit=50"
+            val req = try {
+                SupabaseHttp.request(url, token, anonKey).get().build()
+            } catch (_: Exception) { continue }
+            val resp = try { SupabaseHttp.client.newCall(req).execute() } catch (_: Exception) { null } ?: continue
+            val body = resp.body?.string().orEmpty()
+            val ok = resp.isSuccessful
+            resp.close()
+            if (!ok || body.isBlank() || body == "[]") continue
+            val arr = try { JSONArray(body) } catch (_: Exception) { continue }
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                try {
+                    processSingleMessageRecord(obj, currentUserId)
+                } catch (e: Exception) {
+                    Timber.w(e, "Heal pass failed for a record in chat $chatId")
+                }
+            }
+        }
+    }
+
     private suspend fun processSingleMessageRecord(obj: JSONObject, currentUserId: String): Boolean = withContext(Dispatchers.IO) {
         val ctx = context
         val baseUrl = SupabaseConfig.getBaseUrl()
