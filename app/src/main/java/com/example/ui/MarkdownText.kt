@@ -441,9 +441,9 @@ fun parseInlineMarkdown(
     codeInlineBg: Color = Color.Unspecified,
     codeInlineColor: Color = Color.Unspecified
 ): AnnotatedString {
-    val resolvedLinkColor = if (linkColor.isSpecified) linkColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
-    val resolvedCodeBg = if (codeInlineBg.isSpecified) codeInlineBg else if (isDark) Color(0xFF222A36) else Color(0xFFEDF0F5)
-    val resolvedCodeColor = if (codeInlineColor.isSpecified) codeInlineColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
+    val resolvedLinkColor = if (linkColor != Color.Unspecified) linkColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
+    val resolvedCodeBg = if (codeInlineBg != Color.Unspecified) codeInlineBg else if (isDark) Color(0xFF222A36) else Color(0xFFEDF0F5)
+    val resolvedCodeColor = if (codeInlineColor != Color.Unspecified) codeInlineColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
 
     // Models sometimes emit stray/truncated HTML (<bf4>, <b>, <br>). Compose renders
     // no HTML, so raw tags would just pollute the bubble — drop them before parsing.

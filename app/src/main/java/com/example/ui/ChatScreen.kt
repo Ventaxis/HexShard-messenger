@@ -796,7 +796,8 @@ fun ChatListItem(
     // Owner request: real avatars in the chat list (initials only as fallback).
     val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
     val peerAvatarUrl = peerAvatars[chat.recipientId]
-    
+    val selectedIndicator = SpotifyGreen
+
     Box {
         Row(
             modifier = Modifier
@@ -812,7 +813,7 @@ fun ChatListItem(
                 .drawBehind {
                     if (isSelected) {
                         drawRect(
-                            color = SpotifyGreen,
+                            color = selectedIndicator,
                             topLeft = Offset(0f, 0f),
                             size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)
                         )
