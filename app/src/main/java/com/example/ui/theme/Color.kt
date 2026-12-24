@@ -23,12 +23,6 @@ val HexShardTealGlow = Color(0x1F5B8DEF)         // very quiet, used only as a p
 val HexShardTealContainer = Color(0xFF1B2940)
 val HexShardOnTealContainer = Color(0xFFB9CFFA)
 
-// Compatibility aliases for legacy references
-val SpotifyGreen = HexShardTeal
-val SpotifyGreenHover = HexShardTealHover
-val DarkBgCard = HexDarkSurfaceElevated
-val LightBgCard = HexLightSurfaceElevated
-
 // ------------------------------------------------ Dark ramp (graphite + blue tint)
 val HexDarkBg = Color(0xFF0E1116)               // root canvas
 val HexDarkSurface = Color(0xFF141922)          // bars, cards
@@ -70,3 +64,9 @@ val HexLightTextPrimary = Color(0xFF151A22)
 val HexLightTextSecondary = Color(0xFF68738A)
 val HexLightBubbleMe = Color(0xFF5B8DEF)
 val HexLightBubbleOther = Color(0xFFEFF2F7)
+
+// Compatibility aliases for legacy references
+val SpotifyGreen = HexShardTeal
+val SpotifyGreenHover = HexShardTealHover
+val DarkBgCard = HexDarkSurfaceElevated
+val LightBgCard = HexLightSurfaceElevated

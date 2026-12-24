@@ -116,7 +116,7 @@ fun GradientButton(
         animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing),
         label = "auth_btn_press"
     )
-    val container by animatedHexColor(
+    val container = animatedHexColor(
         target = if (enabled) HexShardTeal else HexDarkSurfaceHover,
         durationMs = HexMotion.ENTER_MS,
         label = "auth_btn_color"
@@ -504,7 +504,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
                             label = "auth_step_dot_$i"
                         )
-                        val dotColor by animatedHexColor(
+                        val dotColor = animatedHexColor(
                             target = when {
                                 i == currentStep -> HexShardTeal
                                 i < currentStep -> HexShardTealHover
@@ -562,12 +562,12 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             ) {
                                 for (tab in 0..1) {
                                     val active = selectedTab == tab
-                                    val tabBg by animatedHexColor(
+                                    val tabBg = animatedHexColor(
                                         target = if (active) HexShardTealContainer else Color.Transparent,
                                         durationMs = HexMotion.ENTER_MS,
                                         label = "auth_tab_bg_$tab"
                                     )
-                                    val tabText by animatedHexColor(
+                                    val tabText = animatedHexColor(
                                         target = if (active) HexShardOnTealContainer else HexTextSecondary,
                                         durationMs = HexMotion.ENTER_MS,
                                         label = "auth_tab_text_$tab"
