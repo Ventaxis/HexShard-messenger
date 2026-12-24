@@ -1,90 +1,90 @@
 package com.example.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = HexShardTeal,
-    onPrimary = Color.White,
-    primaryContainer = HexShardTealContainer,
-    onPrimaryContainer = HexShardOnTealContainer,
-    secondary = HexShardTealHover,
-    onSecondary = Color.White,
-    secondaryContainer = HexShardTealDim,
-    onSecondaryContainer = HexShardOnTealContainer,
-    tertiary = HexAiCyan,
-    onTertiary = Color.White,
-    background = HexDarkBg,
-    onBackground = HexTextPrimary,
-    surface = HexDarkSurface,
-    onSurface = HexTextPrimary,
-    surfaceVariant = HexDarkSurfaceHover,
-    onSurfaceVariant = HexTextSecondary,
-    surfaceContainerLowest = HexDarkBg,
-    surfaceContainerLow = HexDarkSurface,
-    surfaceContainer = HexDarkSurfaceElevated,
-    surfaceContainerHigh = HexDarkSurfaceHover,
-    surfaceContainerHighest = Color(0xFF222A36),
-    outline = HexDarkBorder,
-    outlineVariant = HexDarkBorderSubtle,
-    error = HexDanger,
-    onError = Color.White
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = HexShardTeal,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE7FC),
-    onPrimaryContainer = Color(0xFF1B2940),
-    secondary = HexShardTealHover,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE9F0FD),
-    onSecondaryContainer = Color(0xFF1B2940),
-    tertiary = HexAiCyan,
-    onTertiary = Color.White,
-    background = HexLightBg,
-    onBackground = HexLightTextPrimary,
-    surface = HexLightSurface,
-    onSurface = HexLightTextPrimary,
-    surfaceVariant = HexLightSurfaceHover,
-    onSurfaceVariant = HexLightTextSecondary,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = HexLightSurfaceElevated,
-    surfaceContainer = HexLightSurface,
-    surfaceContainerHigh = HexLightSurfaceHover,
-    surfaceContainerHighest = Color(0xFFDDE3EC),
-    outline = HexLightBorder,
-    outlineVariant = HexLightBorder,
-    error = HexDanger,
-    onError = Color.White
-)
+private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
+    darkColorScheme(
+        primary = accent,
+        onPrimary = Color.White,
+        primaryContainer = accentContainer,
+        onPrimaryContainer = onAccentContainer,
+        secondary = accentHover,
+        onSecondary = Color.White,
+        secondaryContainer = accentDim,
+        onSecondaryContainer = onAccentContainer,
+        tertiary = aiCyan,
+        onTertiary = Color.White,
+        background = background,
+        onBackground = textPrimary,
+        surface = surface,
+        onSurface = textPrimary,
+        surfaceVariant = surfaceHover,
+        onSurfaceVariant = textSecondary,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = surface,
+        surfaceContainer = surfaceElevated,
+        surfaceContainerHigh = surfaceHover,
+        surfaceContainerHighest = surfaceHighest,
+        outline = border,
+        outlineVariant = borderSubtle,
+        error = danger,
+        onError = Color.White
+    )
+} else {
+    lightColorScheme(
+        primary = accent,
+        onPrimary = Color.White,
+        primaryContainer = accentContainer,
+        onPrimaryContainer = onAccentContainer,
+        secondary = accentHover,
+        onSecondary = Color.White,
+        secondaryContainer = accentDim,
+        onSecondaryContainer = onAccentContainer,
+        tertiary = aiCyan,
+        onTertiary = Color.White,
+        background = background,
+        onBackground = textPrimary,
+        surface = surface,
+        onSurface = textPrimary,
+        surfaceVariant = surfaceHover,
+        onSurfaceVariant = textSecondary,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = surfaceElevated,
+        surfaceContainer = surface,
+        surfaceContainerHigh = surfaceHover,
+        surfaceContainerHighest = surfaceHighest,
+        outline = border,
+        outlineVariant = borderSubtle,
+        error = danger,
+        onError = Color.White
+    )
+}
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = true, // HexShard defaults to Dark Cinematic aesthetic
-    dynamicColor: Boolean = false, // Preserve brand identity; dynamic colors disabled
+    palette: HexPalette = LocalHexPalette.current,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    CompositionLocalProvider(LocalHexPalette provides palette) {
+        MaterialTheme(
+            colorScheme = palette.toColorScheme(),
+            typography = Typography
+        ) {
+            // Material3's Text() falls back to LocalTextStyle, not to MaterialTheme.typography.
+            // Providing the Onest body style here is what actually switches the whole UI's
+            // typeface away from the platform Roboto.
+            CompositionLocalProvider(
+                LocalTextStyle provides Typography.bodyMedium
+            ) {
+                content()
+            }
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
     }
-
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
 }

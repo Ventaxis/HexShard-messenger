@@ -261,7 +261,8 @@ object SecurePrefsManager {
         if (targetId != null) {
             editor.putBoolean("telegram_verified_$targetId", verified)
         }
-        editor.putBoolean("telegram_verified", verified).apply()
+        // commit() so the flag survives an immediate process kill after the success toast.
+        editor.putBoolean("telegram_verified", verified).commit()
     }
 
     fun saveSupabaseTokens(context: Context, accessToken: String, refreshToken: String) {
@@ -471,7 +472,7 @@ object SecurePrefsManager {
     }
 
     fun getSelectedAiPersona(context: Context, accountId: String): String {
-        return getPrefs(context).getString("ai_persona_${accountId}", "ventaxis") ?: "ventaxis"
+        return getPrefs(context).getString("ai_persona_${accountId}", "hexagon") ?: "hexagon"
     }
 
     fun setSelectedAiPersona(context: Context, accountId: String, personaId: String) {

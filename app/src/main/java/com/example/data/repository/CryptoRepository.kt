@@ -85,12 +85,12 @@ class CryptoRepository(
         val sharedSecret = if (isSelfOrAi) {
             E2ECryptoManager.deriveSelfStorageSecret(currentUserId)
         } else {
-            // SECURITY: encrypt to the PINNED identity key (TOFU). The served key is
-            // only used for peers never pinned yet. A changed served key must never
-            // silently redirect outbound traffic to an attacker-controlled key.
+            // Follow the recipient's currently published key: after a reinstall or key
+            // rotation the stale local pin would encrypt to a key the peer no longer
+            // owns. Inbound trust is still gated by the KEY_ROTATED confirm banner.
             val trusted = userRepository.getTrustedUserPublicKey(recipientId)
             if (trusted != null && trusted.keyChanged) {
-                Timber.w("SECURITY: recipient $recipientId key changed vs pinned key; keeping pinned key for outbound")
+                Timber.w("Recipient $recipientId rotated identity key; encrypting to the served key")
             }
             val recipientPubKey = com.example.crypto.CryptoTrustPolicy.outboundKey(trusted?.key, trusted?.pinnedKey)
             if (recipientPubKey != null) {
@@ -212,9 +212,10 @@ class CryptoRepository(
             // key forever and be branded corrupted. Derive the served-key secret as a
             // retry; the payload decryptors use it only if the pinned HMAC fails, and
             // senderKeyChanged still surfaces the rotation warning to the user.
-            if (trusted.keyChanged && trusted.key != null) {
+            val servedKey = trusted.key
+            if (servedKey != null && !servedKey.encoded.contentEquals(keyForCrypto.encoded)) {
                 servedSecret = try {
-                    E2ECryptoManager.deriveSharedSecret(trusted.key, recipientId)
+                    E2ECryptoManager.deriveSharedSecret(servedKey, recipientId)
                 } catch (e: Exception) {
                     Timber.w(e, "Served-key secret derivation failed for sender $senderId")
                     null

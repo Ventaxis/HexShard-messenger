@@ -434,16 +434,22 @@ class SyncManager(
         val trustStatus: DecryptionTrustStatus
     )
 
+    /** JSON null must never leak into strings as the literal "null". */
+    private fun JSONObject.optStringOrNull(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        val value = optString(key)
+        return value.takeIf { it.isNotBlank() && it != "null" }
+    }
+
     /**
      * Phase 1: record parsing/classification. Returns null when the record needs no
      * persistence — blank sender, tombstone (deletes applied here), or blank payload.
      */
     private suspend fun parseIncomingRecord(obj: JSONObject, currentUserId: String): IncomingRecord? {
-        val docId = obj.optString("id")
-        val sender = obj.optString("sender_id")
-        val recipient = obj.optString("recipient_id")
+        val docId = obj.optStringOrNull("id") ?: ""
+        val sender = obj.optStringOrNull("sender_id") ?: return null
+        val recipient = obj.optStringOrNull("recipient_id") ?: ""
         val sequence = obj.optLong("sequence", 0L)
-        if (sender.isBlank()) return null
 
         // P0-03: Process tombstones FIRST before checking payload, as server sets payload='' on delete
         val isDeleted = obj.optBoolean("is_deleted", false)
@@ -451,22 +457,21 @@ class SyncManager(
             if (docId.isNotBlank()) {
                 chatDao.deleteMessageByServerId(docId, currentUserId)
             }
-            val clientMsgId = obj.optString("client_message_id", obj.optString("idempotency_key", ""))
+            val clientMsgId = obj.optStringOrNull("client_message_id") ?: obj.optStringOrNull("idempotency_key") ?: ""
             if (clientMsgId.isNotBlank()) {
                 chatDao.deleteMessageByIdempotencyKey(clientMsgId, currentUserId)
             }
             return null
         }
 
-        val payloadString = obj.optString("payload")
-        if (payloadString.isBlank()) return null
+        val payloadString = obj.optStringOrNull("payload") ?: return null
 
-        val type = obj.optString("type", "text")
-        val timeStr = obj.optString("time_str", "")
-        val idempotencyKey = obj.optString("client_message_id", obj.optString("idempotency_key", docId)).ifBlank { docId }
-        val personaId = obj.optString("persona_id").takeIf { it.isNotBlank() && it != "null" }
-        val editedAt = obj.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }
-        val serverStatus = obj.optString("status").takeIf { it.isNotBlank() } ?: "sent"
+        val type = obj.optStringOrNull("type") ?: "text"
+        val timeStr = obj.optStringOrNull("time_str") ?: ""
+        val idempotencyKey = (obj.optStringOrNull("client_message_id") ?: obj.optStringOrNull("idempotency_key") ?: docId).ifBlank { docId }
+        val personaId = obj.optStringOrNull("persona_id")
+        val editedAt = obj.optStringOrNull("edited_at")
+        val serverStatus = obj.optStringOrNull("status") ?: "sent"
 
         val isSelfMessage = SyncPolicy.isSavedMessages(obj, currentUserId)
         val isOutboundFromAnotherDevice = (sender == currentUserId && recipient != currentUserId && recipient.isNotBlank())
@@ -479,12 +484,10 @@ class SyncManager(
             else -> sender
         }
 
-        val conversationId = obj.optString("conversation_id").ifBlank {
-            when {
-                isSelfMessage -> "self_$currentUserId"
-                isAiConversation -> "ai_$currentUserId"
-                else -> conversationRepository.computeConversationId(currentUserId, peerId)
-            }
+        val conversationId = obj.optStringOrNull("conversation_id") ?: when {
+            isSelfMessage -> "self_$currentUserId"
+            isAiConversation -> "ai_$currentUserId"
+            else -> conversationRepository.computeConversationId(currentUserId, peerId)
         }
 
         return IncomingRecord(
@@ -531,7 +534,7 @@ class SyncManager(
             // canonical account/conversation classification above.
             isMe = record.recipient.startsWith("ai_") || record.recipient == "ai_assistant"
             resolvedSender = if (isMe) "me" else {
-                if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "Hexagon AI"
+                if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "HexShard AI"
             }
         } else {
             // E2EE message decryption
@@ -543,7 +546,7 @@ class SyncManager(
                 else -> record.sender
             }
 
-            val signatureStr = record.obj.optString("signature").takeIf { it.isNotBlank() }
+            val signatureStr = record.obj.optStringOrNull("signature")
             val decryptedResult = cryptoRepository.decryptInboundMessage(
                 senderId = effectiveCryptoPeer,
                 recipientId = currentUserId,
@@ -710,6 +713,7 @@ class SyncManager(
             if (healFailedRow || (record.editedAt != null && !content.isDecryptionError)) {
                 chatDao.updateMessageText(existing.id, content.resolvedText, existing.timestamp, currentUserId)
                 chatDao.updateMessageStatus(existing.id, messageStatus, currentUserId)
+                chatDao.updateMessageSignatureValid(existing.id, content.signatureValid, currentUserId)
                 conversationRepository.updateChatPreview(existing.chatId, TextSanitizer.stripMarkdown(content.resolvedText), record.timeStr, System.currentTimeMillis())
             }
             return true

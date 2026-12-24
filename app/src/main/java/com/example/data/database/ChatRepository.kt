@@ -300,9 +300,25 @@ open class ChatRepository(
             ))
         }
 
+    fun getSelectedAiPersona(): String? =
+        context?.let { SecurePrefsManager.getSelectedAiPersona(it, getCurrentUserId()) }
+
+    fun setSelectedAiPersona(personaId: String) {
+        context?.let { SecurePrefsManager.setSelectedAiPersona(it, getCurrentUserId(), personaId) }
+    }
+
     /** Re-pin the peer key after the user accepted a rotation (review SEC-002). */
     suspend fun acceptRotatedKeys(peerId: String) = withContext(Dispatchers.IO) {
         userRepository.acceptRotatedKeys(peerId)
+    }
+
+    /**
+     * Clear KEY_ROTATED flags after the user confirmed the peer's new key: those
+     * rows were already decrypted with the served key, so they become normal
+     * sent/delivered messages and the confirmation banner disappears.
+     */
+    suspend fun acceptRotatedStatusesForChat(chatId: Int) = withContext(Dispatchers.IO) {
+        chatDao.acceptRotatedStatuses(chatId, "sent", "delivered", getCurrentUserId())
     }
 
     suspend fun resolveUser(identifier: String): Pair<String, String>? =

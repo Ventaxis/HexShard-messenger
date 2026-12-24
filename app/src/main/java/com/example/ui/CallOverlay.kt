@@ -45,10 +45,10 @@ import com.example.ui.theme.HexShardTeal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private val CallOverlayBg = com.example.ui.theme.HexDarkBg
-private val CallButtonBg = com.example.ui.theme.HexDarkSurfaceHover
-private val CallAcceptGreen = com.example.ui.theme.HexShardTeal
-private val CallDeclineRed = com.example.ui.theme.HexDanger
+private val CallOverlayBg: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDarkBg
+private val CallButtonBg: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDarkSurfaceHover
+private val CallAcceptGreen: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexShardTeal
+private val CallDeclineRed: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDanger
 
 @Composable
 fun CallOverlay() {

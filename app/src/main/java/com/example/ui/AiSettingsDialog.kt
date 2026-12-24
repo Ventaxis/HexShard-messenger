@@ -246,7 +246,7 @@ fun AiSettingsDialog(
                             color = HexTextSecondary
                         )
                     },
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = com.example.ui.theme.OnestFamily),
                     supportingText = {
                         Text(
                             "${extraPrompt.length}/$MAX_EXTRA_PROMPT",

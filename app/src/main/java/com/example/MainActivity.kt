@@ -28,7 +28,8 @@ import com.example.ui.ChatViewModel
 import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalStrings
 import com.example.ui.LocalizationManager
-import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.HexThemeHost
+import com.example.ui.theme.ThemeManager
 
 class MainActivity : ComponentActivity() {
 
@@ -54,6 +55,8 @@ class MainActivity : ComponentActivity() {
         try {
             // Initialize Localization (defaults to English, persists user language choice)
             LocalizationManager.init(this)
+            // Restore the saved app theme (4 colour themes x dark/light) before first frame
+            ThemeManager.init(this)
 
             // Initialize the WebRTC call engine (factory + signaling bootstrap)
             CallManager.init(applicationContext)
@@ -66,6 +69,15 @@ class MainActivity : ComponentActivity() {
             setContent {
                 val currentLang by LocalizationManager.currentLanguage.collectAsState()
                 val strings = LocalizationManager.getStrings(currentLang)
+                val themeState by ThemeManager.state.collectAsState()
+
+                // Status/navigation bar icons must follow the theme's dark/light mode.
+                androidx.compose.runtime.SideEffect {
+                    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !themeState.dark
+                        isAppearanceLightNavigationBars = !themeState.dark
+                    }
+                }
 
                 // Keep one signaling topic per direct contact joined so incoming
                 // calls ring no matter which screen the user is on
@@ -88,7 +100,7 @@ class MainActivity : ComponentActivity() {
                     LocalAppLanguage provides currentLang,
                     LocalStrings provides strings
                 ) {
-                    MyApplicationTheme {
+                    HexThemeHost(state = themeState) {
                         Surface(
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -156,7 +168,7 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             timber.log.Timber.e(e, "Fatal exception in MainActivity initialization")
             setContent {
-                MyApplicationTheme {
+                HexThemeHost(state = ThemeManager.state.value) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = androidx.compose.material3.MaterialTheme.colorScheme.background

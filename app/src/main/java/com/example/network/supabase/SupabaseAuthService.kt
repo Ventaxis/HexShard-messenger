@@ -505,7 +505,7 @@ object SupabaseAuthService {
 
             // Fetch active virtual number and verified Telegram status from Supabase
             var vNumber = ""
-            var isTgVerified = false
+            var isTgVerified = com.example.data.SecurePrefsManager.isTelegramVerified(context, accountId)
 
             val userMeta = userObj.optJSONObject("user_metadata")
             val metaHex = userMeta?.optString("hex_number", userMeta.optString("virtual_number", "")) ?: ""
@@ -561,6 +561,8 @@ object SupabaseAuthService {
                     }
                 }
             } catch (e: Exception) {
+                // Network/RLS hiccup: keep the last known per-account status instead of
+                // overwriting it with false and showing "Not connected" forever.
                 Timber.d("Error fetching telegram_links: ${e.message}")
             }
 

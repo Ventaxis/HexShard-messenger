@@ -26,14 +26,15 @@ object CryptoTrustPolicy {
     }
 
     /**
-     * OUTBOUND encryption must use the recipient's PINNED identity key when one
-     * exists (TOFU). A server-side key substitution must never silently redirect
-     * outgoing messages to an attacker key. The served key is only a fallback for
-     * peers never pinned yet (first contact). When the served key differs from the
-     * pin, callers surface the rotation to the user and wait for explicit
-     * acceptance (`acceptRotatedKeys`) before the pin changes.
+     * OUTBOUND encryption follows the recipient's currently published (served) key.
+     * A stale local pin encrypts to a key the recipient no longer owns after a
+     * reinstall or a key rotation — such a message can never be decrypted by
+     * anyone (permanent "tampered ciphertext"). Inbound trust stays TOFU-gated:
+     * content decrypted or signed with an unaccepted served key is persisted as
+     * KEY_ROTATED and surfaces the confirmation banner until the user accepts the
+     * change (`acceptRotatedKeys`), which re-pins the new key locally.
      */
-    fun <T> outboundKey(served: T?, pinned: T?): T? = pinned ?: served
+    fun <T> outboundKey(served: T?, pinned: T?): T? = served ?: pinned
 
     /**
      * Whether a previously persisted row may be overwritten by a successful

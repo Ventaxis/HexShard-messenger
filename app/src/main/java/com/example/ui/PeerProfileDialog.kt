@@ -303,7 +303,7 @@ private fun ProfileInfoRow(
                     fontSize = 14.sp,
                     color = valueColor,
                     fontWeight = FontWeight.Medium,
-                    fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default
+                    fontFamily = if (isMonospace) FontFamily.Monospace else OnestFamily
                 )
             }
         }

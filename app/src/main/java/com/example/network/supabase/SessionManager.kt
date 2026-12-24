@@ -365,7 +365,7 @@ object SessionManager {
             }
         }
 
-        SecurePrefsManager.setTelegramVerified(context, isTelegramVerified)
+        SecurePrefsManager.setTelegramVerified(context, isTelegramVerified, userId)
 
         val session = SessionRecord(
             userId = userId,
@@ -381,7 +381,8 @@ object SessionManager {
     }
 
     fun updateTelegramVerified(context: Context, verified: Boolean) {
-        SecurePrefsManager.setTelegramVerified(context, verified)
+        val uid = _currentSession.value?.userId ?: SecurePrefsManager.getUserId(context)
+        SecurePrefsManager.setTelegramVerified(context, verified, uid.takeIf { it.isNotBlank() })
         _currentSession.value = _currentSession.value?.copy(isTelegramVerified = verified)
     }
 
@@ -402,7 +403,8 @@ object SessionManager {
     fun clearSessionHard(context: Context) {
         val uid = _currentSession.value?.userId ?: SecurePrefsManager.getUserId(context)
         SecurePrefsManager.clearPrivateVirtualNumber(context, uid)
-        SecurePrefsManager.setTelegramVerified(context, false)
+        // The Telegram link lives on the server and survives logout: keep the
+        // per-account flag so the next sign-in shows the real status even offline.
         clearSessionSoft(context)
         SecurePrefsManager.saveProfile(context, "", "", "")
     }

@@ -1425,7 +1425,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             text = if (confirmedVirtualNumber.isNotBlank()) confirmedVirtualNumber else strings.notAssigned,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
-                                            fontFamily = if (confirmedVirtualNumber.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                                            fontFamily = if (confirmedVirtualNumber.isNotBlank()) FontFamily.Monospace else OnestFamily,
                                             color = if (confirmedVirtualNumber.isNotBlank()) HexShardTeal else HexTextSecondary
                                         )
                                     }

@@ -305,6 +305,12 @@ interface ChatDao {
     @Query("UPDATE messages SET text = :text, timestamp = :timestamp WHERE id = :id AND accountId = :accountId")
     suspend fun updateMessageText(id: Int, text: String, timestamp: Long, accountId: String)
 
+    @Query("UPDATE messages SET signatureValid = :valid WHERE id = :id AND accountId = :accountId")
+    suspend fun updateMessageSignatureValid(id: Int, valid: Boolean, accountId: String)
+
+    @Query("UPDATE messages SET status = CASE WHEN isMe = 1 THEN :meStatus ELSE :otherStatus END WHERE chatId = :chatId AND accountId = :accountId AND status = 'key_rotated'")
+    suspend fun acceptRotatedStatuses(chatId: Int, meStatus: String, otherStatus: String, accountId: String)
+
     @Query("SELECT * FROM messages WHERE accountId = :accountId AND text LIKE '%' || :query || '%' AND text != '' ORDER BY timestamp DESC LIMIT 30")
     suspend fun searchMessages(query: String, accountId: String): List<MessageEntity>
 

@@ -77,32 +77,32 @@ import android.content.Context
 import android.widget.Toast
 import kotlinx.coroutines.launch
 
-// Screen-level palette aliases. Single source of truth is ui/theme/Color.kt:
-// one graphite ramp tinted cold blue, one quiet accent, three text roles.
-val SpotifyGreen = com.example.ui.theme.HexShardTeal
-val SpotifyGreenHover = com.example.ui.theme.HexShardTealHover
+// Screen-level palette aliases. Single source of truth is ui/theme/Color.kt;
+// these are composable getters resolved against the active theme palette.
+val SpotifyGreen: Color @Composable get() = com.example.ui.theme.HexShardTeal
+val SpotifyGreenHover: Color @Composable get() = com.example.ui.theme.HexShardTealHover
 
 // Dark Theme Colors
-val DarkBg = com.example.ui.theme.HexDarkBg
-val DarkBgSurface = com.example.ui.theme.HexDarkSurface
-val DarkBgActive = com.example.ui.theme.HexDarkSurfaceHover
-val DarkBorder = com.example.ui.theme.HexDarkBorder
-val DarkTxtMain = com.example.ui.theme.HexTextPrimary
-val DarkTxtSec = com.example.ui.theme.HexTextSecondary
-val DarkBubbleMe = com.example.ui.theme.HexDarkBubbleMe
-val DarkBubbleOther = com.example.ui.theme.HexDarkBubbleOther
+val DarkBg: Color @Composable get() = com.example.ui.theme.HexDarkBg
+val DarkBgSurface: Color @Composable get() = com.example.ui.theme.HexDarkSurface
+val DarkBgActive: Color @Composable get() = com.example.ui.theme.HexDarkSurfaceHover
+val DarkBorder: Color @Composable get() = com.example.ui.theme.HexDarkBorder
+val DarkTxtMain: Color @Composable get() = com.example.ui.theme.HexTextPrimary
+val DarkTxtSec: Color @Composable get() = com.example.ui.theme.HexTextSecondary
+val DarkBubbleMe: Color @Composable get() = com.example.ui.theme.HexDarkBubbleMe
+val DarkBubbleOther: Color @Composable get() = com.example.ui.theme.HexDarkBubbleOther
 
 // Light Theme Colors
-val LightBg = com.example.ui.theme.HexLightBg
-val LightBgSurface = com.example.ui.theme.HexLightSurface
-val LightBgActive = com.example.ui.theme.HexLightSurfaceHover
-val LightBorder = com.example.ui.theme.HexLightBorder
-val LightTxtMain = com.example.ui.theme.HexLightTextPrimary
-val LightTxtSec = com.example.ui.theme.HexLightTextSecondary
-val LightBubbleMe = com.example.ui.theme.HexLightBubbleMe
-val LightBubbleOther = com.example.ui.theme.HexLightBubbleOther
+val LightBg: Color @Composable get() = com.example.ui.theme.HexLightBg
+val LightBgSurface: Color @Composable get() = com.example.ui.theme.HexLightSurface
+val LightBgActive: Color @Composable get() = com.example.ui.theme.HexLightSurfaceHover
+val LightBorder: Color @Composable get() = com.example.ui.theme.HexLightBorder
+val LightTxtMain: Color @Composable get() = com.example.ui.theme.HexLightTextPrimary
+val LightTxtSec: Color @Composable get() = com.example.ui.theme.HexLightTextSecondary
+val LightBubbleMe: Color @Composable get() = com.example.ui.theme.HexLightBubbleMe
+val LightBubbleOther: Color @Composable get() = com.example.ui.theme.HexLightBubbleOther
 
-val DangerColor = com.example.ui.theme.HexDanger
+val DangerColor: Color @Composable get() = com.example.ui.theme.HexDanger
 
 @Composable
 fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}) {
@@ -204,7 +204,6 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                         onChatSelected = { viewModel.selectChat(it) },
                         onUserSelected = { viewModel.openChatWithUser(it) },
                         onQueryChanged = { viewModel.updateSearchQuery(it) },
-                        onAddChatClicked = { name, initials -> viewModel.createNewChat(name, initials) },
                         onToggleTheme = { viewModel.toggleTheme() },
                         onNavigateToSettings = onNavigateToSettings,
                         onTogglePin = { viewModel.toggleChatPin(it) },
@@ -253,7 +252,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         allChats = chats,
                                         onOpenProfile = { viewModel.openPeerProfile(activeChat) },
                                         onChangeWallpaper = { wallpaperRefresh++ },
-                                        onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id) },
+                                        onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
                                         wallpaperUri = activeWallpaper
                                     )
                                 }
@@ -298,7 +297,6 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                             onChatSelected = { viewModel.selectChat(it) },
                             onUserSelected = { viewModel.openChatWithUser(it) },
                             onQueryChanged = { viewModel.updateSearchQuery(it) },
-                            onAddChatClicked = { name, initials -> viewModel.createNewChat(name, initials) },
                             onToggleTheme = { viewModel.toggleTheme() },
                             onNavigateToSettings = onNavigateToSettings,
                             onTogglePin = { viewModel.toggleChatPin(it) },
@@ -342,7 +340,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                 allChats = chats,
                                 onChangeWallpaper = { wallpaperRefresh++ },
-                                        onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id) },
+                                        onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
                                 wallpaperUri = activeWallpaper
                             )
                         }
@@ -398,7 +396,6 @@ fun SidebarPanel(
     onChatSelected: (Int) -> Unit,
     onUserSelected: (com.example.data.repository.UserRepository.UserSearchResult) -> Unit = {},
     onQueryChanged: (String) -> Unit,
-    onAddChatClicked: (String, String) -> Unit,
     onToggleTheme: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     onTogglePin: (Int) -> Unit = {},
@@ -411,7 +408,6 @@ fun SidebarPanel(
     val txtSec = if (isDark) DarkTxtSec else LightTxtSec
 
     val strings = LocalStrings.current
-    var showNewChatDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -445,7 +441,7 @@ fun SidebarPanel(
                     color = txtMain,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = OnestFamily,
                     letterSpacing = 0.5.sp,
                     maxLines = 1,
                     softWrap = false
@@ -525,22 +521,6 @@ fun SidebarPanel(
                         imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                         contentDescription = "Toggle Theme",
                         tint = if (isDark) HexWarning else SpotifyGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Add button [+]
-                IconButton(
-                    onClick = { showNewChatDialog = true },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .background(SpotifyGreen, shape = CircleShape)
-                        .testTag("add_chat_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "New Chat",
-                        tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -777,16 +757,6 @@ fun SidebarPanel(
         }
     }
 
-    if (showNewChatDialog) {
-        NewChatDialog(
-            isDark = isDark,
-            onDismiss = { showNewChatDialog = false },
-            onConfirm = { name, initials ->
-                onAddChatClicked(name, initials)
-                showNewChatDialog = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -1268,7 +1238,7 @@ fun ChatArea(
     val isHexagonActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.HEXAGON)
     val isVentaxisActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.VENTAXIS)
     val canCallRecipient = canInitiateCall(chat)
-    val displayName = if (isSelfChat) strings.savedMessages else if (isAiChat) "Hexagon AI" else chat.name
+    val displayName = if (isSelfChat) strings.savedMessages else if (isAiChat) selectedAiModel.displayName else chat.name
     val displayAva = if (isSelfChat) (if (isRussian) "ИЗ" else "SM") else if (isAiChat) (if (isHexagonActive) "HX" else "VX") else chat.ava
 
     // 1:1 audio call: RECORD_AUDIO is requested BEFORE dialing, then the WebRTC
@@ -1568,7 +1538,7 @@ fun ChatArea(
             }
         }
 
-        // AI Model Switcher Bar for AI chats (Ventaxis AI & Hexagon AI)
+        // AI Model Switcher Bar for AI chats (HexShard AI & Ventaxis AI)
         if (isAiChat) {
             Surface(
                 color = if (isDark) DarkBgSurface else HexLightSurfaceInput,
@@ -1581,10 +1551,10 @@ fun ChatArea(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Option 1: HexShard AI (Fast)
+                    // Option 1: HexShard AI
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isHexagonActive) HexAiPurple else if (isDark) DarkBgActive else LightBgActive,
+                        color = if (isHexagonActive) SpotifyGreen else if (isDark) DarkBgActive else LightBgActive,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onSwitchAiModel(com.example.network.AiModelOption.HEXAGON) }
@@ -1604,7 +1574,7 @@ fun ChatArea(
                         }
                     }
 
-                    // Option 2: Ventaxis AI (Pro)
+                    // Option 2: Ventaxis AI
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isVentaxisActive) SpotifyGreen else if (isDark) DarkBgActive else LightBgActive,
@@ -2830,7 +2800,7 @@ fun InputBarLayout(
                         textStyle = TextStyle(
                             color = txtMain,
                             fontSize = 14.sp,
-                            fontFamily = FontFamily.SansSerif
+                            fontFamily = OnestFamily
                         ),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
@@ -3079,7 +3049,7 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
             color = txtMain,
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = OnestFamily,
             textAlign = TextAlign.Center
         )
 
@@ -3094,99 +3064,6 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
             lineHeight = 20.sp
         )
     }
-}
-
-@Composable
-fun NewChatDialog(
-    isDark: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, initials: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var initials by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf("") }
-    val strings = LocalStrings.current
-
-    val bg = if (isDark) DarkBgSurface else LightBg
-    val txtMain = if (isDark) DarkTxtMain else LightTxtMain
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                strings.newChat,
-                color = txtMain,
-                fontWeight = FontWeight.Medium,
-                fontSize = 18.sp
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        if (it.isNotBlank() && initials.isBlank()) {
-                            initials = it.split(" ").mapNotNull { word -> word.firstOrNull()?.toString() }.joinToString("").take(2).uppercase()
-                        }
-                    },
-                    label = { Text(strings.recipientName) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SpotifyGreen,
-                        focusedLabelColor = SpotifyGreen
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("dialog_name_input")
-                )
-
-                OutlinedTextField(
-                    value = initials,
-                    onValueChange = { if (it.length <= 2) initials = it },
-                    label = { Text(strings.initialsLabel) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SpotifyGreen,
-                        focusedLabelColor = SpotifyGreen
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("dialog_initials_input")
-                )
-
-                if (errorMsg.isNotBlank()) {
-                    Text(
-                        text = errorMsg,
-                        color = DangerColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isBlank() || initials.isBlank()) {
-                        errorMsg = strings.initialsMandatory
-                    } else {
-                        onConfirm(name, initials)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
-                modifier = Modifier.testTag("dialog_confirm_btn")
-            ) {
-                Text(strings.create, color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = dismiss@{ onDismiss() },
-                colors = ButtonDefaults.textButtonColors(contentColor = if (isDark) DarkTxtSec else LightTxtSec),
-                modifier = Modifier.testTag("dialog_dismiss_btn")
-            ) {
-                Text(strings.cancel)
-            }
-        },
-        containerColor = bg
-    )
 }
 
 @Composable

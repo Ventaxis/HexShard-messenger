@@ -20,6 +20,7 @@ object HexMotion {
     const val PRESS_MS = 120
     const val ENTER_MS = 220
     const val SCREEN_MS = 320
+    const val THEME_MS = 460
 }
 
 /** Color transition used for selection, tab and accent changes. */

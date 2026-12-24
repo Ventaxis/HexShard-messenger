@@ -44,8 +44,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.HexShardTeal
-import com.example.ui.theme.HexShardTealLight
 import com.example.ui.theme.*
 
 sealed class MarkdownBlock {
@@ -93,6 +91,12 @@ fun MarkdownText(
     val blocks = remember(text) { parseMarkdownBlocks(text) }
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    // Theme-aware colours for inline links and inline code (computed once per
+    // composition; parseInlineMarkdown itself is a pure, non-composable function).
+    val palette = com.example.ui.theme.LocalHexPalette.current
+    val mdLinkColor = if (isDark) palette.accentLight else palette.accent
+    val mdCodeBg = palette.surfaceHover
+    val mdCodeColor = if (isDark) palette.accentLight else palette.accent
 
     Column(modifier = modifier) {
         blocks.forEachIndexed { index, block ->
@@ -109,8 +113,8 @@ fun MarkdownText(
                     }
                     // No fontSize inside the spans: it used to force every header
                     // down to 14sp and headers looked exactly like body text.
-                    val headerAnnotated = remember(block.text, color, isDark) {
-                        parseInlineMarkdown(block.text, color, isDark)
+                    val headerAnnotated = remember(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor) {
+                        parseInlineMarkdown(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor)
                     }
                     Text(
                         text = headerAnnotated,
@@ -219,12 +223,12 @@ fun MarkdownText(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(modifier = Modifier.weight(1f)) {
-                            val quoteAnnotated = remember(block.text, color, isDark) {
-                                parseInlineMarkdown(block.text, color.copy(alpha = 0.9f), isDark)
+                            val quoteAnnotated = remember(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor) {
+                                parseInlineMarkdown(block.text, color.copy(alpha = 0.9f), isDark, mdLinkColor, mdCodeBg, mdCodeColor)
                             }
                             ClickableText(
                                 text = quoteAnnotated,
-                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = OnestFamily),
                                 onClick = { offset -> openUrlAt(uriHandler, quoteAnnotated, offset) }
                             )
                         }
@@ -245,24 +249,24 @@ fun MarkdownText(
                             color = if (isDark) HexShardTealLight else HexShardTeal
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        val itemAnnotated = remember(block.text, color, isDark) {
-                            parseInlineMarkdown(block.text, color, isDark)
+                        val itemAnnotated = remember(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor) {
+                            parseInlineMarkdown(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor)
                         }
                         ClickableText(
                             text = itemAnnotated,
                             modifier = Modifier.weight(1f, fill = false),
-                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = OnestFamily),
                             onClick = { offset -> openUrlAt(uriHandler, itemAnnotated, offset) }
                         )
                     }
                 }
                 is MarkdownBlock.Paragraph -> {
-                    val paragraphAnnotated = remember(block.text, color, isDark) {
-                        parseInlineMarkdown(block.text, color, isDark)
+                    val paragraphAnnotated = remember(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor) {
+                        parseInlineMarkdown(block.text, color, isDark, mdLinkColor, mdCodeBg, mdCodeColor)
                     }
                     ClickableText(
                         text = paragraphAnnotated,
-                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = OnestFamily),
                         onClick = { offset -> openUrlAt(uriHandler, paragraphAnnotated, offset) }
                     )
                 }
@@ -429,10 +433,17 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
     return blocks
 }
 
-fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): AnnotatedString {
-    val linkColor = if (isDark) HexShardTealLight else HexShardTeal
-    val codeInlineBg = if (isDark) HexDarkSurfaceHover else HexLightSurfaceHover
-    val codeInlineColor = if (isDark) HexShardTealLight else HexShardTeal
+fun parseInlineMarkdown(
+    text: String,
+    defaultColor: Color,
+    isDark: Boolean,
+    linkColor: Color = Color.Unspecified,
+    codeInlineBg: Color = Color.Unspecified,
+    codeInlineColor: Color = Color.Unspecified
+): AnnotatedString {
+    val resolvedLinkColor = if (linkColor.isSpecified) linkColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
+    val resolvedCodeBg = if (codeInlineBg.isSpecified) codeInlineBg else if (isDark) Color(0xFF222A36) else Color(0xFFEDF0F5)
+    val resolvedCodeColor = if (codeInlineColor.isSpecified) codeInlineColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
 
     // Models sometimes emit stray/truncated HTML (<bf4>, <b>, <br>). Compose renders
     // no HTML, so raw tags would just pollute the bubble — drop them before parsing.
@@ -457,7 +468,7 @@ fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): Ann
                             append(label)
                             addStyle(
                                 style = SpanStyle(
-                                    color = linkColor,
+                                    color = resolvedLinkColor,
                                     textDecoration = TextDecoration.Underline,
                                     fontWeight = FontWeight.Medium
                                 ),
@@ -489,8 +500,8 @@ fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): Ann
                     addStyle(
                         style = SpanStyle(
                             fontFamily = FontFamily.Monospace,
-                            background = codeInlineBg,
-                            color = codeInlineColor,
+                            background = resolvedCodeBg,
+                            color = resolvedCodeColor,
                             fontSize = 12.sp
                         ),
                         start = start,
@@ -509,7 +520,7 @@ fun parseInlineMarkdown(text: String, defaultColor: Color, isDark: Boolean): Ann
                 if (closeIdx != -1) {
                     val inner = sanitized.substring(cursor + 2, closeIdx)
                     val start = length
-                    append(parseInlineMarkdown(inner, defaultColor, isDark))
+                    append(parseInlineMarkdown(inner, defaultColor, isDark, resolvedLinkColor, resolvedCodeBg, resolvedCodeColor))
                     addStyle(
                         style = SpanStyle(fontWeight = FontWeight.Bold),
                         start = start,

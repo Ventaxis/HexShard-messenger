@@ -1,72 +1,73 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * HexShard Design Tokens
- * Soft graphite surfaces tinted toward cold crystal blue, one quiet accent.
+ * HexShard design tokens.
  *
- * Rules this palette follows:
- *  - Surfaces and text come from a single neutral ramp (graphite with a blue tint),
- *    never a colored wash. Screens are read for hours; the content carries the color.
- *  - One accent (CrystalBlue) marks the primary action and the selection, nothing else.
- *  - Depth comes from surface steps and hairlines, not shadows or glows.
+ * Every token below resolves against the active [HexPalette] (provided by
+ * MyApplicationTheme / HexThemeHost), so switching the app theme (Blue /
+ * Graphite / Purple / Red, dark or light) repaints the whole UI without any
+ * screen reading a hardcoded colour.
+ *
+ * Legacy names (HexDark*, HexLight*, HexShardTeal*, SpotifyGreen) are kept so
+ * existing call sites compile, and both the "Dark" and "Light" spellings map to
+ * the same semantic role of the active palette.
  */
 
+val LocalHexPalette = staticCompositionLocalOf { AppTheme.BLUE.palette(true) }
+
 // ---------------------------------------------------------------- Accent
-// Muted crystal blue: reads as the app's own material without glowing.
-val HexShardTeal = Color(0xFF5B8DEF)            // was acid teal; kept name for existing call sites
-val HexShardTealLight = Color(0xFF7BA6F5)
-val HexShardTealHover = Color(0xFF6E9BF3)
-val HexShardTealDim = Color(0xFF23324C)
-val HexShardTealGlow = Color(0x1F5B8DEF)         // very quiet, used only as a press tint
-val HexShardTealContainer = Color(0xFF1B2940)
-val HexShardOnTealContainer = Color(0xFFB9CFFA)
+val HexShardTeal: Color @Composable get() = LocalHexPalette.current.accent
+val HexShardTealLight: Color @Composable get() = LocalHexPalette.current.accentLight
+val HexShardTealHover: Color @Composable get() = LocalHexPalette.current.accentHover
+val HexShardTealDim: Color @Composable get() = LocalHexPalette.current.accentDim
+val HexShardTealGlow: Color @Composable get() = LocalHexPalette.current.accentGlow
+val HexShardTealContainer: Color @Composable get() = LocalHexPalette.current.accentContainer
+val HexShardOnTealContainer: Color @Composable get() = LocalHexPalette.current.onAccentContainer
 
-// ------------------------------------------------ Dark ramp (graphite + blue tint)
-val HexDarkBg = Color(0xFF0E1116)               // root canvas
-val HexDarkSurface = Color(0xFF141922)          // bars, cards
-val HexDarkSurfaceElevated = Color(0xFF1A202A)  // sheets, dialogs, raised rows
-val HexDarkSurfaceHover = Color(0xFF222A36)     // selection / pressed row
-val HexDarkSurfaceInput = Color(0xFF151B24)     // input fields
+// ------------------------------------------------------------ Dark ramp
+val HexDarkBg: Color @Composable get() = LocalHexPalette.current.background
+val HexDarkSurface: Color @Composable get() = LocalHexPalette.current.surface
+val HexDarkSurfaceElevated: Color @Composable get() = LocalHexPalette.current.surfaceElevated
+val HexDarkSurfaceHover: Color @Composable get() = LocalHexPalette.current.surfaceHover
+val HexDarkSurfaceInput: Color @Composable get() = LocalHexPalette.current.surfaceInput
+val HexDarkBorder: Color @Composable get() = LocalHexPalette.current.border
+val HexDarkBorderSubtle: Color @Composable get() = LocalHexPalette.current.borderSubtle
+val HexDarkBorderGlow: Color @Composable get() = LocalHexPalette.current.borderGlow
+val HexDarkBubbleMe: Color @Composable get() = LocalHexPalette.current.bubbleMe
+val HexDarkBubbleMeBorder: Color @Composable get() = LocalHexPalette.current.bubbleMeBorder
+val HexDarkBubbleOther: Color @Composable get() = LocalHexPalette.current.bubbleOther
+val HexDarkBubbleOtherBorder: Color @Composable get() = LocalHexPalette.current.bubbleOtherBorder
 
-// Borders & dividers: hairline, text color at low alpha rather than a second hue
-val HexDarkBorder = Color(0xFF232B37)
-val HexDarkBorderSubtle = Color(0xFF1A212B)
-val HexDarkBorderGlow = Color(0x335B8DEF)
+// ------------------------------------------------------------ Light ramp
+val HexLightBg: Color @Composable get() = LocalHexPalette.current.background
+val HexLightSurface: Color @Composable get() = LocalHexPalette.current.surface
+val HexLightSurfaceElevated: Color @Composable get() = LocalHexPalette.current.surfaceElevated
+val HexLightSurfaceHover: Color @Composable get() = LocalHexPalette.current.surfaceHover
+val HexLightSurfaceInput: Color @Composable get() = LocalHexPalette.current.surfaceInput
+val HexLightBorder: Color @Composable get() = LocalHexPalette.current.border
+val HexLightBubbleMe: Color @Composable get() = LocalHexPalette.current.bubbleMe
+val HexLightBubbleOther: Color @Composable get() = LocalHexPalette.current.bubbleOther
 
-// Text roles: exactly three
-val HexTextPrimary = Color(0xFFEDF1F7)
-val HexTextSecondary = Color(0xFF97A3B4)
-val HexTextTertiary = Color(0xFF6B7787)
+// ------------------------------------------------------------- Text roles
+val HexTextPrimary: Color @Composable get() = LocalHexPalette.current.textPrimary
+val HexTextSecondary: Color @Composable get() = LocalHexPalette.current.textSecondary
+val HexTextTertiary: Color @Composable get() = LocalHexPalette.current.textTertiary
+val HexLightTextPrimary: Color @Composable get() = LocalHexPalette.current.textPrimary
+val HexLightTextSecondary: Color @Composable get() = LocalHexPalette.current.textSecondary
 
-// Chat bubbles
-val HexDarkBubbleMe = Color(0xFF2F4A78)         // calm blue, not a saturated bar
-val HexDarkBubbleMeBorder = Color(0xFF3A5A8F)
-val HexDarkBubbleOther = Color(0xFF1A2029)
-val HexDarkBubbleOtherBorder = Color(0xFF242C38)
+// ---------------------------------------------------------------- Semantic
+val HexOnlineGreen: Color @Composable get() = LocalHexPalette.current.online
+val HexDanger: Color @Composable get() = LocalHexPalette.current.danger
+val HexWarning: Color @Composable get() = LocalHexPalette.current.warning
+val HexAiPurple: Color @Composable get() = LocalHexPalette.current.aiPurple
+val HexAiCyan: Color @Composable get() = LocalHexPalette.current.aiCyan
 
-// Semantic
-val HexOnlineGreen = Color(0xFF4FD08A)
-val HexDanger = Color(0xFFE8736E)
-val HexWarning = Color(0xFFE0A75E)
-val HexAiPurple = Color(0xFF8C7BE0)
-val HexAiCyan = Color(0xFF5FB6D9)
-
-// ------------------------------------------------ Light ramp
-val HexLightBg = Color(0xFFF6F7FA)
-val HexLightSurface = Color(0xFFFFFFFF)
-val HexLightSurfaceElevated = Color(0xFFF9FAFC)
-val HexLightSurfaceHover = Color(0xFFEDF0F5)
-val HexLightSurfaceInput = Color(0xFFF1F3F7)
-val HexLightBorder = Color(0xFFE2E6ED)
-val HexLightTextPrimary = Color(0xFF151A22)
-val HexLightTextSecondary = Color(0xFF68738A)
-val HexLightBubbleMe = Color(0xFF5B8DEF)
-val HexLightBubbleOther = Color(0xFFEFF2F7)
-
-// Compatibility aliases for legacy references
-val SpotifyGreen = HexShardTeal
-val SpotifyGreenHover = HexShardTealHover
-val DarkBgCard = HexDarkSurfaceElevated
-val LightBgCard = HexLightSurfaceElevated
+// ------------------------------------------------------ Compatibility aliases
+val SpotifyGreen: Color @Composable get() = HexShardTeal
+val SpotifyGreenHover: Color @Composable get() = HexShardTealHover
+val DarkBgCard: Color @Composable get() = HexDarkSurfaceElevated
+val LightBgCard: Color @Composable get() = HexLightSurfaceElevated

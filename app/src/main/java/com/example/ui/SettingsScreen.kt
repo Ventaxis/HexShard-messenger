@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -160,7 +161,12 @@ fun SettingsScreen(
     val activeVirtualNumber = currentSession?.virtualNumber?.takeIf { it.isNotBlank() }
         ?: com.example.data.SecurePrefsManager.getPrivateVirtualNumber(context, currentUserId)
     val privateVirtualNumber = activeVirtualNumber
-    var isTelegramVerified by remember { mutableStateOf(com.example.data.SecurePrefsManager.isTelegramVerified(context)) }
+    var isTelegramVerified by remember(currentUserId) {
+        mutableStateOf(
+            com.example.data.SecurePrefsManager.isTelegramVerified(context, currentUserId) ||
+                currentSession?.isTelegramVerified == true
+        )
+    }
     var tgChallenge by remember { mutableStateOf<TelegramChallenge?>(null) }
     var tgCodeInput by remember { mutableStateOf("") }
     var tgError by remember { mutableStateOf<String?>(null) }
@@ -1984,12 +1990,25 @@ fun SettingsScreen(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        tgChallenge = SupabaseAuthService.createTelegramChallenge(accountId, context)
-                                        tgCodeInput = ""
-                                        tgError = null
-                                        showTelegramDialog = true
+                                        isTgLoading = true
+                                        val challenge = SupabaseAuthService.createTelegramChallenge(accountId, context)
+                                        isTgLoading = false
+                                        if (challenge == null) {
+                                            Toast.makeText(
+                                                context,
+                                                if (isRu) "Не удалось начать привязку. Проверьте сеть и попробуйте ещё раз."
+                                                else "Could not start linking. Check your connection and try again.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } else {
+                                            tgChallenge = challenge
+                                            tgCodeInput = ""
+                                            tgError = null
+                                            showTelegramDialog = true
+                                        }
                                     }
                                 },
+                                enabled = !isTgLoading,
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -2035,6 +2054,82 @@ fun SettingsScreen(
                     SettingsItem(icon = Icons.AutoMirrored.Filled.ExitToApp, title = strings.logout, onClick = { showLogoutDialog = true })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                     SettingsItem(icon = Icons.Default.DeleteForever, title = strings.deleteAccount, titleColor = HexDanger, onClick = { showDeleteDialog = true })
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 3.5 APPEARANCE: 4 crystal themes + dark/light mode
+            val themeState by com.example.ui.theme.ThemeManager.state.collectAsState()
+            HexSectionHeader(title = if (isRu) "Оформление" else "Appearance")
+            HexCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                containerColor = HexDarkSurface,
+                borderColor = HexDarkBorder
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = if (isRu) "Тема приложения" else "App theme",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HexTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        for (theme in com.example.ui.theme.AppTheme.entries) {
+                            ThemeSwatch(
+                                theme = theme,
+                                dark = themeState.dark,
+                                selected = themeState.theme == theme,
+                                isRu = isRu,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                com.example.ui.theme.ThemeManager.selectTheme(context, theme)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .background(HexDarkSurfaceHover, RoundedCornerShape(12.dp))
+                            .padding(4.dp)
+                    ) {
+                        for (darkOption in listOf(true, false)) {
+                            val active = themeState.dark == darkOption
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (active) HexDarkSurfaceElevated else Color.Transparent)
+                                    .clickable {
+                                        com.example.ui.theme.ThemeManager.setDarkMode(context, darkOption)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (darkOption) Icons.Default.DarkMode else Icons.Default.LightMode,
+                                    contentDescription = null,
+                                    tint = if (active) HexTextPrimary else HexTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (darkOption) (if (isRu) "Тёмная" else "Dark")
+                                    else (if (isRu) "Светлая" else "Light"),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                    color = if (active) HexTextPrimary else HexTextSecondary
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -2657,3 +2752,72 @@ private fun loadCreditVisual(context: Context, fileName: String): android.graphi
 }
 
 
+
+/**
+ * Mini preview card for one app theme: a small chat surface with the theme's
+ * own palette (accent bubble + incoming bubble), independent from the currently
+ * active theme so all four swatches stay distinguishable.
+ */
+@Composable
+private fun ThemeSwatch(
+    theme: com.example.ui.theme.AppTheme,
+    dark: Boolean,
+    selected: Boolean,
+    isRu: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val palette = theme.palette(dark)
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.surface)
+                .then(
+                    if (selected) {
+                        Modifier.border(
+                            2.dp,
+                            palette.accent,
+                            RoundedCornerShape(12.dp)
+                        )
+                    } else {
+                        Modifier.border(
+                            1.dp,
+                            palette.border,
+                            RoundedCornerShape(12.dp)
+                        )
+                    }
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+                    .width(26.dp)
+                    .height(10.dp)
+                    .background(palette.bubbleOther, RoundedCornerShape(6.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .width(26.dp)
+                    .height(10.dp)
+                    .background(palette.accent, RoundedCornerShape(6.dp))
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (isRu) theme.ruLabel else theme.enLabel,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) HexTextPrimary else HexTextSecondary
+        )
+    }
+}

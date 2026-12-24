@@ -174,7 +174,7 @@ class UserRepository(
     }
 
     companion object {
-        private const val KEY_CACHE_TTL_MS = 24 * 60 * 60 * 1000L // 24 hours
+        private const val KEY_CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes: pick up peer key rotations quickly
 
         /**
          * Publish-decision for [ensureMyKeysPublished]: an account may publish its

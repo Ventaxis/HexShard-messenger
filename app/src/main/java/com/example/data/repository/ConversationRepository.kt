@@ -263,7 +263,7 @@ class ConversationRepository(
             if (aiChat == null && !aiDeleted) {
                 val defaultAi = ChatEntity(
                     accountId = targetAccountId,
-                    name = "Hexagon AI",
+                    name = "HexShard AI",
                     ava = "HX",
                     status = "",
                     preview = if (isRussian) "Нейроассистент • HexShard / Ventaxis" else "Neural Assistant • HexShard / Ventaxis",
@@ -282,8 +282,8 @@ class ConversationRepository(
                 val hexagonWelcome = MessageEntity(
                     accountId = targetAccountId,
                     chatId = newAiId,
-                    sender = "Hexagon AI",
-                    text = if (isRussian) "Привет! Я Hexagon AI. Задайте любой вопрос для быстрого ответа!" else "Hello! I am Hexagon AI. Ask me anything for a quick answer!",
+                    sender = "HexShard AI",
+                    text = if (isRussian) "Привет! Я HexShard AI. Задайте любой вопрос для быстрого ответа!" else "Hello! I am HexShard AI. Ask me anything for a quick answer!",
                     time = "Только что",
                     timestamp = System.currentTimeMillis() - 1000L,
                     isMe = false,
@@ -311,14 +311,14 @@ class ConversationRepository(
                 chatDao.insertMessageIfNotExists(ventaxisWelcome)
             } else if (aiChat != null) {
                 val aiMessages = chatDao.getMessagesForChatForAccountList(aiChat.id, targetAccountId)
-                val hasHexagon = aiMessages.any { it.personaId == "hexagon" || it.sender.contains("Hexagon", ignoreCase = true) }
+                val hasHexagon = aiMessages.any { it.personaId == "hexagon" || it.sender.contains("Hexagon", ignoreCase = true) || it.sender.contains("HexShard", ignoreCase = true) }
                 val hasVentaxis = aiMessages.any { it.personaId == "ventaxis" || it.sender.contains("Ventaxis", ignoreCase = true) }
                 if (!hasHexagon) {
                     val hexagonWelcome = MessageEntity(
                         accountId = targetAccountId,
                         chatId = aiChat.id,
-                        sender = "Hexagon AI",
-                        text = if (isRussian) "Привет! Я Hexagon AI. Задайте любой вопрос для быстрого ответа!" else "Hello! I am Hexagon AI. Ask me anything for a quick answer!",
+                        sender = "HexShard AI",
+                        text = if (isRussian) "Привет! Я HexShard AI. Задайте любой вопрос для быстрого ответа!" else "Hello! I am HexShard AI. Ask me anything for a quick answer!",
                         time = "Только что",
                         timestamp = System.currentTimeMillis() - 1000L,
                         isMe = false,
@@ -843,7 +843,7 @@ class ConversationRepository(
         val token = SecurePrefsManager.getSupabaseAccessToken(ctx).takeIf { it.isNotBlank() }
 
         val isRussian = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
-        val aiName = "Hexagon AI"
+        val aiName = "HexShard AI"
         val aiAva = "HX"
         val aiPreview = if (isRussian) "Нейроассистент • HexShard / Ventaxis" else "Neural Assistant • HexShard / Ventaxis"
 

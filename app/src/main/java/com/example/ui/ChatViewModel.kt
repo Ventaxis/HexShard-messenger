@@ -94,8 +94,10 @@ class ChatViewModel @Inject constructor(
     private val _typingChatId = MutableStateFlow<Int?>(null)
     val typingChatId: StateFlow<Int?> = _typingChatId.asStateFlow()
 
-    private val _isDarkTheme = MutableStateFlow(true)
-    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+    // Single source of truth for dark/light is ThemeManager (persisted, shared with Settings).
+    val isDarkTheme: StateFlow<Boolean> = com.example.ui.theme.ThemeManager.state
+        .map { it.dark }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.example.ui.theme.ThemeManager.state.value.dark)
 
     private val _selectedAiModel = MutableStateFlow(AiModelOption.DEFAULT)
     val selectedAiModel: StateFlow<AiModelOption> = _selectedAiModel.asStateFlow()
@@ -192,11 +194,18 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Review SEC-002: re-pin the peer key after explicit user acceptance. */
-    fun acceptPeerKeys(chatId: Int) {
+    fun acceptPeerKeys(chatId: Int, context: android.content.Context) {
         viewModelScope.launch {
             val chat = repository.getChatById(chatId) ?: return@launch
-            if (chat.recipientId.isBlank()) return@launch
-            repository.acceptRotatedKeys(chat.recipientId)
+            val myUid = com.example.data.SecurePrefsManager.getUserId(context)
+            // Chats created by older builds may store a username in recipientId;
+            // resolve the crypto peer UID from the deterministic conversation id.
+            val peerUid = com.example.util.ConversationPeerResolver.resolvePeerUid(
+                chat.conversationId, myUid, chat.recipientId
+            )
+            if (peerUid.isBlank() || peerUid == "self" || peerUid.startsWith("ai_")) return@launch
+            repository.acceptRotatedKeys(peerUid)
+            repository.acceptRotatedStatusesForChat(chatId)
             repository.refreshAccount()
         }
     }
@@ -214,6 +223,11 @@ class ChatViewModel @Inject constructor(
     private val MIN_SEND_INTERVAL_MS = 300L
 
     init {
+        // Restore the last selected AI persona (HexShard AI by default) so the
+        // header/split messages do not snap back after every restart.
+        AiModelOption.fromPersonaIdOrNull(repository.getSelectedAiPersona())?.let { saved ->
+            _selectedAiModel.value = saved
+        }
         viewModelScope.launch {
             repository.populateInitialDataIfNeeded()
         }
@@ -343,7 +357,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun toggleTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+        com.example.ui.theme.ThemeManager.toggleDark()
     }
 
     fun toggleChatPin(chatId: Int) {
@@ -825,10 +839,12 @@ class ChatViewModel @Inject constructor(
 
     fun selectAiModel(model: AiModelOption) {
         _selectedAiModel.value = model
+        repository.setSelectedAiPersona(model.personaId)
     }
 
     fun switchToAiChat(model: AiModelOption) {
         _selectedAiModel.value = model
+        repository.setSelectedAiPersona(model.personaId)
     }
 
     fun deleteMessage(messageId: Int) {
