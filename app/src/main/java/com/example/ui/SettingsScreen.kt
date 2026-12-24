@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -2016,12 +2017,49 @@ fun SettingsScreen(
                                 Text(strings.connectTelegram, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         } else {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = HexOnlineGreen,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = HexOnlineGreen,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                TextButton(
+                                    onClick = {
+                                        if (!isTgLoading) {
+                                            scope.launch {
+                                                isTgLoading = true
+                                                val ok = SupabaseAuthService.unlinkTelegram(context)
+                                                isTgLoading = false
+                                                if (ok) {
+                                                    isTelegramVerified = false
+                                                    com.example.data.SecurePrefsManager.setTelegramVerified(context, false, currentUserId)
+                                                    com.example.network.supabase.SessionManager.updateTelegramVerified(context, false)
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (isRu) "Telegram отвязан" else "Telegram unlinked",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (isRu) "Не удалось отвязать Telegram" else "Could not unlink Telegram",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isRu) "Отвязать" else "Unlink",
+                                        fontSize = 12.sp,
+                                        color = HexDanger
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2124,6 +2162,69 @@ fun SettingsScreen(
                                     text = if (darkOption) (if (isRu) "Тёмная" else "Dark")
                                     else (if (isRu) "Светлая" else "Light"),
                                     fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                    color = if (active) HexTextPrimary else HexTextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (isRu) "Иконка приложения" else "App icon",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HexTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    var selectedIcon by remember { mutableStateOf(com.example.ui.theme.AppIconManager.saved(context)) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        for (iconTheme in com.example.ui.theme.AppTheme.entries) {
+                            val iconRes = when (iconTheme) {
+                                com.example.ui.theme.AppTheme.BLUE -> R.drawable.ic_app_blue
+                                com.example.ui.theme.AppTheme.GRAPHITE -> R.drawable.ic_app_graphite
+                                com.example.ui.theme.AppTheme.PURPLE -> R.drawable.ic_app_purple
+                                com.example.ui.theme.AppTheme.RED -> R.drawable.ic_app_red
+                            }
+                            val active = selectedIcon == iconTheme
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        selectedIcon = iconTheme
+                                        com.example.ui.theme.AppIconManager.apply(context, iconTheme)
+                                        Toast.makeText(
+                                            context,
+                                            if (isRu) "Иконка обновится через пару секунд" else "The icon will update in a moment",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White)
+                                        .then(
+                                            if (active) Modifier.border(2.dp, HexShardTeal, RoundedCornerShape(14.dp))
+                                            else Modifier.border(1.dp, HexDarkBorder, RoundedCornerShape(14.dp))
+                                        )
+                                ) {
+                                    Image(
+                                        painter = painterResource(iconRes),
+                                        contentDescription = if (isRu) iconTheme.ruLabel else iconTheme.enLabel,
+                                        modifier = Modifier.fillMaxSize().padding(2.dp),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (isRu) iconTheme.ruLabel else iconTheme.enLabel,
+                                    fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                                     color = if (active) HexTextPrimary else HexTextSecondary
                                 )

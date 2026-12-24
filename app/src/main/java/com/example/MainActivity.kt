@@ -29,6 +29,7 @@ import com.example.ui.LocalAppLanguage
 import com.example.ui.LocalStrings
 import com.example.ui.LocalizationManager
 import com.example.ui.theme.HexThemeHost
+import com.example.ui.theme.AppIconManager
 import com.example.ui.theme.ThemeManager
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
             LocalizationManager.init(this)
             // Restore the saved app theme (4 colour themes x dark/light) before first frame
             ThemeManager.init(this)
+            // Make sure the saved launcher icon alias is the enabled one
+            try { AppIconManager.apply(this, AppIconManager.saved(this)) } catch (_: Exception) {}
 
             // Initialize the WebRTC call engine (factory + signaling bootstrap)
             CallManager.init(applicationContext)

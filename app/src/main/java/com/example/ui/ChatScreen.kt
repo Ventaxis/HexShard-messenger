@@ -491,18 +491,13 @@ fun SidebarPanel(
                 // Settings IconButton
                 IconButton(
                     onClick = onNavigateToSettings,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .background(
-                            if (isDark) DarkBgActive else LightBgActive,
-                            shape = CircleShape
-                        )
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = "Settings",
                         tint = txtSec,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -510,18 +505,14 @@ fun SidebarPanel(
                 IconButton(
                     onClick = onToggleTheme,
                     modifier = Modifier
-                        .size(36.dp)
-                        .background(
-                            if (isDark) DarkBgActive else LightBgActive,
-                            shape = CircleShape
-                        )
+                        .size(40.dp)
                         .testTag("theme_toggle_btn")
                 ) {
                     Icon(
                         imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                         contentDescription = "Toggle Theme",
-                        tint = if (isDark) HexWarning else SpotifyGreen,
-                        modifier = Modifier.size(18.dp)
+                        tint = SpotifyGreen,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1653,16 +1644,19 @@ fun ChatArea(
             }
             if (filteredMessages.isEmpty()) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AnimatedCrystalLogo(size = 150.dp)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    AnimatedCrystalLogo(size = 120.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = if (searchQuery.isNotBlank()) strings.noMessagesFound.replace("%s", searchQuery) else strings.sayHiTo.replace("%s", chat.name),
                         color = txtSec,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
                     )
                 }
             } else {

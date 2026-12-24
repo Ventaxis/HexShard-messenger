@@ -180,6 +180,38 @@ object SupabaseAuthService {
     }
 
     /**
+     * Calls server-side unlink-telegram Edge Function: removes the verified Telegram
+     * link of the current account so this Telegram chat can be bound to another
+     * HexShard account (or nothing at all).
+     */
+    suspend fun unlinkTelegram(context: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = SupabaseConfig.getBaseUrl()
+            val anonKey = SupabaseConfig.getAnonKey(context)
+            val token = SessionManager.currentSession.value?.accessToken?.takeIf { it.isNotBlank() }
+                ?: SecurePrefsManager.getSupabaseAccessToken(context).takeIf { it.isNotBlank() }
+                ?: ""
+            if (token.isBlank() || anonKey.isBlank()) return@withContext false
+            val req = SupabaseHttp.jsonRequest(
+                "$baseUrl/functions/v1/unlink-telegram",
+                token,
+                anonKey,
+                "POST",
+                "{}"
+            ).build()
+            val resp = SupabaseHttp.client.newCall(req).execute()
+            val body = resp.body?.string().orEmpty()
+            val ok = resp.isSuccessful
+            resp.close()
+            if (!ok) Timber.w("unlink-telegram failed: HTTP ${resp.code} ${body.take(200)}")
+            ok
+        } catch (e: Exception) {
+            Timber.w(e, "unlinkTelegram failed")
+            false
+        }
+    }
+
+    /**
      * Atomically checks server and reserves a virtual number.
      * STRICT NO-FAIL-OPEN: If server fails, returns null. Never generates a fake client number.
      */
