@@ -381,7 +381,7 @@ Deno.test("reasoning level maps to values each model actually accepts", () => {
 Deno.test("each persona ships its own system prompt to the model", async () => {
   const cases: Array<[string, string]> = [
     ["ventaxis", "Ventaxis AI"],
-    ["hexagon", "Hexagon AI"]
+    ["hexagon", "HexShard AI"]
   ];
   for (const [persona, marker] of cases) {
     installFetchStub({ groqBody: { choices: [{ message: { content: "ok" } }], model: "stub-model" } });

@@ -105,6 +105,17 @@ class ChatViewModel @Inject constructor(
     private val _aiErrorState = MutableStateFlow<AiUiError?>(null)
     val aiErrorState: StateFlow<AiUiError?> = _aiErrorState.asStateFlow()
 
+    // One-shot user-visible messages (forward/upload/delete results) for any chat,
+    // not only the AI chat. tryEmit keeps viewModelScope non-suspending call sites simple.
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    private fun emitToast(message: String) {
+        if (!_toastEvents.tryEmit(message)) {
+            timber.log.Timber.w("Toast event dropped: $message")
+        }
+    }
+
     private val _viewingPeerProfile = MutableStateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?>(null)
     val viewingPeerProfile: StateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?> = _viewingPeerProfile.asStateFlow()
 
@@ -291,6 +302,12 @@ class ChatViewModel @Inject constructor(
     )
 
     fun selectChat(id: Int) {
+        // Opening a chat from search must leave the search filter: otherwise the
+        // selected chat is missing from the filtered `chats` flow and the screen
+        // bounces straight back to the list (compact layout).
+        searchJob?.cancel()
+        _searchQuery.value = ""
+        _searchResults.value = UnifiedSearchResults()
         _selectedChatId.value = id
         viewModelScope.launch {
             repository.markAllAsRead(id)
@@ -397,11 +414,11 @@ class ChatViewModel @Inject constructor(
                 else -> false
             }
             if (!ok) {
-                _aiErrorState.value = AiUiError.Custom(
-                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
-                        "Не удалось выполнить удаление на сервере. Проверь соединение."
-                    else "Server deletion failed. Check your connection."
-                )
+                val message = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                    "Не удалось выполнить удаление на сервере. Проверь соединение."
+                else "Server deletion failed. Check your connection."
+                _aiErrorState.value = AiUiError.Custom(message)
+                emitToast(message)
                 return@launch
             }
             if (_selectedChatId.value == chatId) {
@@ -498,11 +515,11 @@ class ChatViewModel @Inject constructor(
                     ?: if (type == "image") "image/jpeg" else "video/mp4"
                 val audioUrl = repository.uploadMediaMessage(context, uri, cid, mediaMime, idempotencyKey, cryptoPeerUid(chat))
                 if (audioUrl == null) {
-                    _aiErrorState.value = AiUiError.Custom(
-                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
-                            "Не удалось отправить файл. Проверьте подключение и попробуйте ещё раз."
-                        else "Could not send the attachment. Check your connection and try again."
-                    )
+                    val message = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось отправить файл. Проверьте подключение и попробуйте ещё раз."
+                    else "Could not send the attachment. Check your connection and try again."
+                    _aiErrorState.value = AiUiError.Custom(message)
+                    emitToast(message)
                     return@launch
                 }
 
@@ -897,20 +914,29 @@ class ChatViewModel @Inject constructor(
                     }
                     if (bytes == null) {
                         timber.log.Timber.w("Forward aborted: could not decrypt original media ${message.idempotencyKey}")
+                        emitToast(
+                            if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                                "Не удалось переслать файл" else "Could not forward the file"
+                        )
                         return@launch
                     }
                     audioUrl = if (message.type == "voice") {
                         repository.uploadVoiceMessageBytes(bytes, targetChatId, idempotencyKey, targetRecipient)
                     } else {
-                        repository.uploadAttachmentData(bytes, targetChatId, message.type, idempotencyKey, targetRecipient)
+                        val mime = com.example.data.repository.AttachmentRepository.sniffMimeType(bytes, message.type)
+                        repository.uploadAttachmentData(bytes, targetChatId, mime, idempotencyKey, targetRecipient)
                     }
                     if (audioUrl == null) {
                         timber.log.Timber.w("Forward aborted: re-upload failed for ${message.idempotencyKey}")
+                        emitToast(
+                            if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                                "Не удалось переслать файл" else "Could not forward the file"
+                        )
                         return@launch
                     }
                 }
 
-                repository.sendMessage(
+                val forwardedId = repository.sendMessage(
                     chatId = targetChatId,
                     sender = "me",
                     text = message.text,
@@ -924,10 +950,25 @@ class ChatViewModel @Inject constructor(
                     recipientId = targetRecipient,
                     idempotencyKey = idempotencyKey
                 )
+                if (forwardedId == -1L) {
+                    emitToast(
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                            "Не удалось переслать сообщение" else "Could not forward the message"
+                    )
+                } else {
+                    emitToast(
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                            "Переслано: ${targetChat.name}" else "Forwarded: ${targetChat.name}"
+                    )
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 timber.log.Timber.e(e, "Forward failed")
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось переслать сообщение" else "Could not forward the message"
+                )
             }
         }
     }

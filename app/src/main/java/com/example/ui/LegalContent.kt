@@ -44,7 +44,8 @@ object LegalContent {
                 "• Cryptographic Identity: When your account is provisioned, public encryption keys (ECDH secp256r1) and digital signing keys (ECDSA) are published to the secure directory. Private cryptographic keys never leave your device's Android KeyStore.",
                 "• End-to-End Encrypted Message Payloads: Peer-to-peer 1-on-1 messages, encrypted voice notes, and media attachments are encrypted on your device prior to transit. HexShard relay servers store encrypted ciphertext blobs solely to facilitate delivery and synchronization.",
                 "• Message Metadata: To deliver messages reliably, our servers process transit metadata including sender UID, recipient UID, deterministic conversation ID, client-generated message ID, timestamps, message status (sent, delivered, read), and delivery confirmations.",
-                "• Realtime Notifications: Encrypted message synchronization and notifications are streamed directly via secure Supabase Realtime WebSocket connections without third-party push networks.",
+                "• Push Notifications: If enabled, Firebase Cloud Messaging (Google) delivers a content-free ping (ping kind and device FCM token only — never message text). Message content stays end-to-end encrypted and syncs through Supabase Realtime and Storage.",
+                "• Location Sharing (optional): Only when you explicitly send a location message, Google Play Services obtains the coordinates on your device; they are then end-to-end encrypted like any other message.",
                 "• Media & Voice Attachments: Photos, videos, and voice recordings are encrypted with symmetric keys derived from peer key exchanges before upload. Cloud storage only holds encrypted ciphertext blobs."
             )
         ),
@@ -61,7 +62,8 @@ object LegalContent {
                 "• Supabase / PostgreSQL Authentication: Manages credential authentication, directory lookups, username reservations, and account security without reliance on telecom carriers.",
                 "• Telegram Bot Verification: Optional 2FA security gateway allowing account protection and verification codes via the official @HexShardBot.",
                 "• Supabase Storage: Stores public directory records, username reservations, encrypted message queues, and encrypted media attachments.",
-                "• Supabase Realtime: Delivers instant message streaming and presence over secure WebSockets, operating entirely without Google Services.",
+                "• Supabase Realtime: Delivers instant message streaming and presence over secure WebSockets.",
+                "• Firebase Cloud Messaging & Google Play Services: Deliver content-free push pings when the app is closed (FCM token and ping kind only) and provide the optional on-device location provider when you send a location message. No analytics or advertising SDKs are included.",
                 "• HexShard AI: Powers the optional assistant feature via secure server-side Edge Functions. Standard peer-to-peer encrypted user chats are NEVER transmitted to or processed by AI."
             )
         ),
@@ -119,7 +121,8 @@ object LegalContent {
                 "• Криптографические ключи: При создании аккаунта генерируются открытые ключи шифрования (ECDH secp256r1) и электронной подписи (ECDSA), публикуемые в каталоге. Закрытые (приватные) ключи никогда не покидают Android KeyStore вашего устройства.",
                 "• Сквозное шифрование (E2EE) сообщений: Личные сообщения, голосовые заметки и медиафайлы шифруются на вашем устройстве до отправки в сеть. Серверы хранят исключительно зашифрованный шифротекст для доставки и синхронизации.",
                 "• Метаданные сообщений: Для надежной доставки сервер обрабатывает служебные метаданные: UID отправителя и получателя, детерминированный ID диалога, клиентский ID сообщения, метки времени и статусы доставки (отправлено, доставлено, прочитано).",
-                "• Уведомления в реальном времени: Синхронизация зашифрованных сообщений и уведомления передаются напрямую через защищенный WebSocket-канал Supabase Realtime без использования сторонних push-сервисов.",
+                "• Push-уведомления: Если они включены, Firebase Cloud Messaging (Google) доставляет беззвучный пинг без содержимого (тип пинга и FCM-токен устройства — без текста сообщений). Содержимое сообщений остаётся сквозным образом зашифрованным и синхронизируется через Supabase Realtime и Storage.",
+                "• Геолокация (опционально): Только когда вы сами отправляете сообщение с геопозицией, Google Play Services определяет координаты на устройстве; далее они шифруются сквозным образом, как и любое сообщение.",
                 "• Медиа и голосовые сообщения: Фотографии, видео и аудиозаписи шифруются симметричными ключами перед загрузкой в облачное хранилище."
             )
         ),
@@ -136,7 +139,8 @@ object LegalContent {
                 "• Supabase / Сервер аутентификации: Управление учетными записями, резервирование логинов и безопасность профилей без зависимости от операторов мобильной связи.",
                 "• Верификация Telegram: Шлюз двухфакторной защиты 2FA для подтверждения доступа через официального бота @HexShardBot.",
                 "• Supabase Storage: Хранение публичного каталога пользователей, очередь зашифрованных сообщений и зашифрованные медиавложения.",
-                "• Supabase Realtime: Мгновенная доставка сообщений и статусов присутствия через WebSocket без зависимости от Google Services.",
+                "• Supabase Realtime: Мгновенная доставка сообщений и статусов присутствия через WebSocket.",
+                "• Firebase Cloud Messaging и Google Play Services: Доставляют беззвучные push-пинги при закрытом приложении (FCM-токен и тип пинга — без текста сообщений) и предоставляют опциональное определение геолокации на устройстве при отправке геопозиции. Аналитических и рекламных SDK нет.",
                 "• HexShard AI: Обеспечивает работу опционального ассистента HexShard AI через защищенные серверные функции. Личные E2EE чаты между пользователями НИКОГДА не передаются и не анализируются сторонними сервисами."
             )
         ),
@@ -210,7 +214,7 @@ object LegalContent {
         LegalSection(
             "5. AI Features & Assistant",
             listOf(
-                "HexShard includes an optional HexShard AI assistant (Ventaxis AI & Hexagon AI). AI responses are generated automatically via secure server-side functions and may occasionally be inaccurate or incomplete.",
+                "HexShard includes an optional HexShard AI assistant (Ventaxis AI & HexShard AI). AI responses are generated automatically via secure server-side functions and may occasionally be inaccurate or incomplete.",
                 "Do not rely on AI output for critical medical, financial, or legal advice."
             )
         ),
@@ -273,7 +277,7 @@ object LegalContent {
         LegalSection(
             "5. Функции искусственного интеллекта (HexShard AI)",
             listOf(
-                "В приложение встроен опциональный AI-ассистент HexShard AI (Ventaxis AI и Hexagon AI). Ответы ассистента генерируются автоматически через защищенные серверные функции и могут содержать неточности.",
+                "В приложение встроен опциональный AI-ассистент HexShard AI (Ventaxis AI и HexShard AI). Ответы ассистента генерируются автоматически через защищенные серверные функции и могут содержать неточности.",
                 "Не используйте ответы AI в качестве юридических, медицинских или финансовых консультаций."
             )
         ),
@@ -392,7 +396,7 @@ object LegalContent {
         ),
         FaqEntry(
             question = "Использует ли HexShard искусственный интеллект?",
-            answer = "В приложении есть встроенный ассистент HexShard AI с возможностью выбора персоны (Ventaxis AI или Hexagon AI). Только сообщения, отправленные непосредственно боту HexShard AI, передаются по защищенному протоколу HTTPS для обработки. Ваши личные переписки с другими пользователями НИКОГДА не передаются в ИИ."
+            answer = "В приложении есть встроенный ассистент HexShard AI с возможностью выбора персоны (Ventaxis AI или HexShard AI). Только сообщения, отправленные непосредственно боту HexShard AI, передаются по защищенному протоколу HTTPS для обработки. Ваши личные переписки с другими пользователями НИКОГДА не передаются в ИИ."
         ),
         FaqEntry(
             question = "Как удалить свой аккаунт?",

@@ -29,17 +29,17 @@ only ever sees ciphertext.
 |---|---|---|
 | 🔒 | **End-to-End Encryption** | ECDH P-256 + AES-256-GCM + ECDSA SHA-256; private keys are **non-exportable, hardware-bound** (Android Keystore). Fail-closed: no exportable key, no backup |
 | 🧬 | **Encrypted at rest** | SQLCipher (AES-256) local database + EncryptedSharedPreferences, account-scoped |
-| 🕵️ | **Zero Google services** | No GMS, no analytics, no telemetry — pure Supabase (PostgreSQL, Auth, Realtime, Storage) |
+| 🕵️ | **Minimal third-party surface** | No analytics, no telemetry, no ads — Supabase backend; Firebase Cloud Messaging carries only content-free notification pings (device token + ping kind, never message text), and Google Play Services is used only for FCM and optional location sharing |
 | 📞 | **+999 virtual numbers** | Anonymous identities without a phone number or SIM |
 | 📨 | **Durable outbox** | Messages survive crashes, offline gaps and retries; idempotent delivery with tombstones |
 | 🛡️ | **Signature quarantine** | Messages failing peer-signature verification are never displayed — they raise a Security Alert |
-| 🤖 | **AI personas** | Ventaxis AI & Hexagon AI served by server-governed edge functions on Groq, strict persona validation, per-user quotas |
+| 🤖 | **AI personas** | Ventaxis AI & HexShard AI served by server-governed edge functions on Groq, strict persona validation, per-user quotas |
 | 📡 | **Realtime sync** | Supabase WebSockets with paginated catch-up, per-page cursor checkpointing and token-refresh queueing |
 
 ## Architecture
 
 - **Client**: 100% Kotlin, single Activity, Jetpack Compose (Material 3), Room + SQLCipher, Hilt, CameraX, zxing
-- **Backend**: 8 Deno edge functions — Telegram auth (challenge/verify/recovery), virtual number reservation, AI proxy with quota, account deletion
+- **Backend**: 12 Deno edge functions — Telegram auth (challenge/verify/recovery/unlink), virtual number reservation, AI proxy with quota, content-free push pings, account deletion, username/login sync, developer mode
 - **Database**: PostgreSQL with strict RLS — every RPC is `auth.uid()`-checked; recovery uses dedicated single-use tickets
 - **CI/CD**: every push runs unit tests (Robolectric) + edge-function tests (Deno); every `v*` tag auto-publishes a GitHub Release with an installable APK
 

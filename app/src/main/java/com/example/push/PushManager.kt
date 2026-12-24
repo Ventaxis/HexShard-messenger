@@ -1,11 +1,18 @@
 package com.example.push
 
+import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.example.MainActivity
+import com.example.R
 import com.example.data.SecurePrefsManager
 import com.example.network.supabase.SupabaseConfig
+import com.example.ui.AppLanguage
+import com.example.ui.LocalizationManager
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -32,11 +39,20 @@ object PushManager {
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_MESSAGE, "Сообщения", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(
+                CHANNEL_MESSAGE,
+                if (isRu) "Сообщения" else "Messages",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_CALL, "Звонки", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(
+                CHANNEL_CALL,
+                if (isRu) "Звонки" else "Calls",
+                NotificationManager.IMPORTANCE_HIGH
+            )
         )
     }
 
@@ -47,24 +63,38 @@ object PushManager {
             SecurePrefsManager.getPrefs(context).edit().putString("fcm_token_pending", token).apply()
             return
         }
-        SecurePrefsManager.getPrefs(context).edit().remove("fcm_token_pending").apply()
         val baseUrl = SupabaseConfig.getBaseUrl()
         val anonKey = SupabaseConfig.getAnonKey(context)
-        val body = JSONObject().put("fcm_token", token).toString()
+        val deviceId = SecurePrefsManager.getDeviceId(context)
+        // POST upsert (not PATCH): PATCH updates zero rows when the device row does
+        // not exist yet and still returns 2xx, silently losing the push token.
+        val body = JSONObject()
+            .put("account_id", uid)
+            .put("device_id", deviceId)
+            .put("platform", "android")
+            .put("fcm_token", token)
+            .put("last_seen_at", java.time.Instant.now().toString())
+            .toString()
             .toRequestBody("application/json".toMediaTypeOrNull())
         val request = Request.Builder()
             .url("$baseUrl/rest/v1/devices?on_conflict=account_id")
             .header("apikey", anonKey)
             .header("Authorization", "Bearer $accessToken")
             .header("Prefer", "resolution=merge-duplicates")
-            .patch(body)
+            .post(body)
             .build()
         try {
             client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) Timber.w("Push token upload: HTTP ${resp.code}")
+                if (resp.isSuccessful) {
+                    SecurePrefsManager.getPrefs(context).edit().remove("fcm_token_pending").apply()
+                } else {
+                    Timber.w("Push token upload: HTTP ${resp.code}")
+                    SecurePrefsManager.getPrefs(context).edit().putString("fcm_token_pending", token).apply()
+                }
             }
         } catch (e: Exception) {
             Timber.w(e, "Push token upload failed")
+            SecurePrefsManager.getPrefs(context).edit().putString("fcm_token_pending", token).apply()
         }
     }
 
@@ -98,13 +128,30 @@ object PushManager {
     }
 
     fun showLocalNotification(context: Context, channelId: String, title: String, text: String) {
+        if (!SecurePrefsManager.isNotificationsEnabled(context)) return
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_hexshard)
             .setContentTitle(title)
             .setContentText(text)
+            .setContentIntent(contentIntent)
             .setAutoCancel(true)
+            .setCategory(if (channelId == CHANNEL_CALL) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(if (channelId == CHANNEL_CALL) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         nm.notify(System.currentTimeMillis().toInt(), notification)
     }
@@ -121,19 +168,14 @@ class HexShardMessagingService : FirebaseMessagingService() {
         val kind = data["kind"] ?: "message"
         val fromName = data["fromName"].orEmpty().ifBlank { "HexShard" }
         val context = applicationContext
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.areNotificationsEnabled() &&
-                androidx.core.app.NotificationManagerCompat.from(context)
-                    .areNotificationsEnabled()
-            ) {
-                PushManager.ensureChannels(context)
-            }
-        }
+        // Respect both the in-app toggle and the Android 13+ runtime permission.
+        if (!SecurePrefsManager.isNotificationsEnabled(context)) return
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        PushManager.ensureChannels(context)
         if (kind == "call") {
             PushManager.showLocalNotification(
                 context, PushManager.CHANNEL_CALL,
-                if (com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN)
+                if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
                     "Входящий звонок" else "Incoming call",
                 fromName
             )
@@ -141,7 +183,7 @@ class HexShardMessagingService : FirebaseMessagingService() {
             PushManager.showLocalNotification(
                 context, PushManager.CHANNEL_MESSAGE,
                 fromName,
-                if (com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN)
+                if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
                     "Новое сообщение" else "New message"
             )
         }

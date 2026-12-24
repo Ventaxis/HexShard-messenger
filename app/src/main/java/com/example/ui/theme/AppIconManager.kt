@@ -13,11 +13,15 @@ object AppIconManager {
     private const val PREFS = "hexshard_profile"
     private const val KEY = "app_icon"
 
+    // Component names come from the module namespace (com.example), NOT from
+    // applicationId (com.ventaxiscorp.hexshard). The merged manifest declares
+    // com.example.Launcher*; passing the applicationId-based name threw
+    // IllegalArgumentException, which was swallowed and left the icon unchanged.
     private fun aliasName(theme: AppTheme): String = when (theme) {
-        AppTheme.GRAPHITE -> "com.ventaxiscorp.hexshard.LauncherGraphite"
-        AppTheme.BLUE -> "com.ventaxiscorp.hexshard.LauncherBlue"
-        AppTheme.PURPLE -> "com.ventaxiscorp.hexshard.LauncherPurple"
-        AppTheme.RED -> "com.ventaxiscorp.hexshard.LauncherRed"
+        AppTheme.GRAPHITE -> "com.example.LauncherGraphite"
+        AppTheme.BLUE -> "com.example.LauncherBlue"
+        AppTheme.PURPLE -> "com.example.LauncherPurple"
+        AppTheme.RED -> "com.example.LauncherRed"
     }
 
     /** App icon choice, Graphite (white/grey crystal) by default. */
@@ -28,7 +32,10 @@ object AppIconManager {
 
     fun apply(context: Context, theme: AppTheme) {
         val pm = context.packageManager
-        for (t in AppTheme.entries) {
+        // Enable the chosen alias first, then disable the rest: the launcher must
+        // never observe a moment with zero enabled MAIN/LAUNCHER aliases.
+        val ordered = listOf(theme) + AppTheme.entries.filter { it != theme }
+        for (t in ordered) {
             val cn = ComponentName(context.packageName, aliasName(t))
             val newState = if (t == theme) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -39,8 +46,9 @@ object AppIconManager {
                 if (pm.getComponentEnabledSetting(cn) != newState) {
                     pm.setComponentEnabledSetting(cn, newState, PackageManager.DONT_KILL_APP)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Some OEM launchers block component toggles; keep the saved choice anyway.
+                timber.log.Timber.w(e, "Launcher icon alias toggle failed: $cn")
             }
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

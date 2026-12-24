@@ -5,7 +5,7 @@ import com.example.data.AiPersona
 /**
  * Supported AI Personas for HexShard Messenger.
  * Server Edge Function strictly owns model mapping and system prompts.
- * User interface reflects only Ventaxis AI and Hexagon AI.
+ * User interface reflects only Ventaxis AI and HexShard AI (persona id "hexagon").
  */
 enum class AiModelOption(
     val persona: AiPersona,

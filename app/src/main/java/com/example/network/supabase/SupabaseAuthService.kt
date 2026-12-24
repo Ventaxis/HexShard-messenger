@@ -400,6 +400,7 @@ object SupabaseAuthService {
                     if (!profResp.isSuccessful) {
                         Timber.w("Profile initial sync returned HTTP ${profResp.code}")
                         deviceRegistration.await()
+                        cleanupIncompleteSignUp(context, baseUrl, anonKey, accessToken)
                         return@withContext if (pBody.contains("23505")) {
                             SignUpResult.Error("Username is already taken or reserved by the operator. Please choose another.", isUsernameTaken = true)
                         } else {
@@ -410,6 +411,7 @@ object SupabaseAuthService {
             } catch (e: Exception) {
                 Timber.w(e, "Profile initial sync exception")
                 deviceRegistration.await()
+                cleanupIncompleteSignUp(context, baseUrl, anonKey, accessToken)
                 return@withContext SignUpResult.Error("Account created, but profile initialization failed. Please try signing in.")
             }
             deviceRegistration.await()
@@ -435,6 +437,37 @@ object SupabaseAuthService {
             Timber.e(e, "Network error during signUp")
             SignUpResult.Error("Unable to connect to server. Please check your network connection.")
         }
+    }
+
+    /**
+     * A session was committed right after /auth/v1/signup, before the profiles
+     * row existed. If profile initialization fails the auth user must not stay
+     * logged in (or keep the username reserved with no profile), so delete the
+     * half-created account and clear local tokens before returning the error.
+     */
+    private suspend fun cleanupIncompleteSignUp(
+        context: Context,
+        baseUrl: String,
+        anonKey: String,
+        accessToken: String
+    ) {
+        try {
+            val req = SupabaseHttp.jsonRequest(
+                "$baseUrl/functions/v1/delete-account",
+                accessToken,
+                anonKey,
+                "POST",
+                "{}"
+            ).build()
+            SupabaseHttp.client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Timber.w("Incomplete signup cleanup returned HTTP ${resp.code}")
+                }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Incomplete signup cleanup failed")
+        }
+        SessionManager.clearSessionHard(context)
     }
 
     /**

@@ -60,6 +60,7 @@
             android:exported="true"
             android:icon="@drawable/ic_app_blue"
             android:label="@string/app_name"
+            android:roundIcon="@drawable/ic_app_blue"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -72,6 +73,7 @@
             android:exported="true"
             android:icon="@drawable/ic_app_purple"
             android:label="@string/app_name"
+            android:roundIcon="@drawable/ic_app_purple"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -84,6 +86,7 @@
             android:exported="true"
             android:icon="@drawable/ic_app_red"
             android:label="@string/app_name"
+            android:roundIcon="@drawable/ic_app_red"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

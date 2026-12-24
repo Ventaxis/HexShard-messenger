@@ -143,9 +143,45 @@ fun SettingsScreen(
     var isBackupLoading by remember { mutableStateOf(false) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    // Notifications state
-    var notificationsEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isNotificationsEnabled(context)) }
+    // Notifications state: true only when both the in-app preference and the
+    // Android 13+ runtime permission allow notifications.
+    var notificationsEnabled by remember {
+        mutableStateOf(
+            com.example.data.SecurePrefsManager.isNotificationsEnabled(context) &&
+                (android.os.Build.VERSION.SDK_INT < 33 ||
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        )
+    }
     var inAppSoundsEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isInAppSoundsEnabled(context)) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsEnabled = granted
+        com.example.data.SecurePrefsManager.setNotificationsEnabled(context, granted)
+        if (!granted) {
+            Toast.makeText(
+                context,
+                if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                    "Разрешите уведомления в системных настройках"
+                else "Allow notifications in system settings",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    fun applyNotificationsToggle(enabled: Boolean) {
+        if (enabled && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        notificationsEnabled = enabled
+        com.example.data.SecurePrefsManager.setNotificationsEnabled(context, enabled)
+    }
 
     // Storage state
     var cacheSizeMb by remember {
@@ -776,10 +812,7 @@ fun SettingsScreen(
                         }
                         Switch(
                             checked = notificationsEnabled,
-                            onCheckedChange = {
-                                notificationsEnabled = it
-                                com.example.data.SecurePrefsManager.setNotificationsEnabled(context, it)
-                            }
+                            onCheckedChange = { applyNotificationsToggle(it) }
                         )
                     }
 

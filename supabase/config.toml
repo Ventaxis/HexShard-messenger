@@ -36,3 +36,6 @@ verify_jwt = true
 
 [functions.delete-account]
 verify_jwt = true
+
+[functions.update-username]
+verify_jwt = true

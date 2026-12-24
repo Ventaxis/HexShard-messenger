@@ -256,6 +256,7 @@ class ProfileRepository(private val context: Context?) {
             return@withContext Result.failure<UserProfileData>(IllegalStateException("Supabase anon key is missing"))
         }
 
+        val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
         try {
             val payload = JSONObject()
             var canonicalDobToSend: String? = null
@@ -278,14 +279,68 @@ class ProfileRepository(private val context: Context?) {
                     payload.put("date_of_birth", JSONObject.NULL)
                 }
             }
-            if (username != null) {
-                val cleanUser = username.trim().removePrefix("@")
-                payload.put("username", cleanUser)
+            val cleanUsername = username?.trim()?.removePrefix("@")?.takeIf { it.isNotBlank() }
+            if (cleanUsername != null) {
+                val uErr = com.example.network.supabase.SupabaseAuthService.validateUsername(cleanUsername)
+                if (uErr != null) {
+                    val localized = if (isRu) {
+                        when {
+                            cleanUsername.length < 3 || cleanUsername.length > 32 ->
+                                "Имя пользователя должно быть от 3 до 32 символов"
+                            !cleanUsername.matches(Regex("^[a-zA-Z0-9_]+$")) ->
+                                "Имя пользователя может содержать только латинские буквы, цифры и _"
+                            else -> "Это имя пользователя зарезервировано"
+                        }
+                    } else uErr
+                    return@withContext Result.failure<UserProfileData>(IllegalArgumentException(localized))
+                }
             }
 
-            if (payload.length() == 0) {
+            if (payload.length() == 0 && cleanUsername == null) {
                 val cached = fetchProfileFromServer(userId, token)
                 return@withContext if (cached != null) Result.success(cached) else Result.failure<UserProfileData>(IllegalStateException("No changes to sync"))
+            }
+
+            // Username is the login identifier (<name>@hexshard.app): the auth email
+            // and profiles row must change together, via the service-role edge
+            // function. Updating only profiles broke sign-in with the new username.
+            val storedUsername = SecurePrefsManager.getUsername(ctx).trim().removePrefix("@")
+            if (cleanUsername != null && cleanUsername != storedUsername) {
+                val body = JSONObject().put("username", cleanUsername).toString()
+                val edgeReq = SupabaseHttp.jsonRequest(
+                    "$baseUrl/functions/v1/update-username",
+                    token,
+                    anonKey,
+                    "POST",
+                    body
+                ).build()
+                val edgeResp = httpClient.newCall(edgeReq).execute()
+                val edgeCode = edgeResp.code
+                val edgeBody = edgeResp.body?.string().orEmpty()
+                edgeResp.close()
+                if (!edgeResp.isSuccessful) {
+                    val code = try { JSONObject(edgeBody).optString("error") } catch (_: Exception) { "" }
+                    val msg = if (isRu) {
+                        when (code) {
+                            "username_taken" -> "Это имя пользователя уже занято"
+                            "username_reserved" -> "Это имя пользователя зарезервировано"
+                            "invalid_username" -> "Некорректное имя пользователя (3–32 символа: латиница, цифры, _)"
+                            else -> "Не удалось изменить имя пользователя (HTTP $edgeCode)"
+                        }
+                    } else {
+                        when (code) {
+                            "username_taken" -> "This username is already taken"
+                            "username_reserved" -> "This username is reserved"
+                            "invalid_username" -> "Invalid username (3–32 chars: letters, digits, underscore)"
+                            else -> "Could not change username (HTTP $edgeCode)"
+                        }
+                    }
+                    return@withContext Result.failure<UserProfileData>(IllegalStateException(msg))
+                }
+            }
+            if (cleanUsername != null) {
+                payload.put("username", cleanUsername)
+                payload.put("normalized_username", cleanUsername.lowercase(java.util.Locale.ROOT))
             }
 
             // 1. Always update Supabase Auth server metadata (survives app reinstallation)
@@ -295,7 +350,7 @@ class ProfileRepository(private val context: Context?) {
                         if (displayName != null) put("display_name", displayName.trim())
                         if (bio != null) put("bio", bio.trim())
                         if (canonicalDobToSend != null) put("date_of_birth", canonicalDobToSend)
-                        if (username != null) put("username", username.trim().removePrefix("@"))
+                        if (cleanUsername != null) put("username", cleanUsername)
                     })
                 }
                 val authReq = Request.Builder()

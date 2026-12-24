@@ -34,6 +34,12 @@ import com.example.ui.theme.ThemeManager
 
 class MainActivity : ComponentActivity() {
 
+    // Android 13+ requires POST_NOTIFICATIONS at runtime; without this request
+    // the manifest permission is never granted and no notification can appear.
+    private val notificationPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { /* result is reflected by areNotificationsEnabled(); toggle lives in Settings */ }
+
     override fun onDestroy() {
         // Review LEAK-3: the singleton must not retain a destroyed Activity/VM graph.
         com.example.calls.CallManager.onCallEvent = null
@@ -87,6 +93,24 @@ class MainActivity : ComponentActivity() {
                 val chats by viewModel.chats.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(chats) {
                     CallManager.updateWatchlist(chats)
+                }
+
+                // Ask once for the Android 13+ notification permission after the
+                // UI is resumed (launching an ActivityResultLauncher from onCreate
+                // can race the lifecycle).
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    val prefs = com.example.data.SecurePrefsManager.getPrefs(this@MainActivity)
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                        com.example.data.SecurePrefsManager.isNotificationsEnabled(this@MainActivity) &&
+                        !prefs.getBoolean("notification_permission_requested", false)
+                    ) {
+                        prefs.edit().putBoolean("notification_permission_requested", true).apply()
+                        try {
+                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } catch (_: Exception) { /* Settings toggle can request later */ }
+                    }
                 }
 
                 // Unanswered calls land as local chat entries

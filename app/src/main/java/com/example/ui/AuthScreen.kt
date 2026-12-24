@@ -220,8 +220,8 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = HexShardTeal,
         unfocusedBorderColor = HexDarkBorder,
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
+        focusedTextColor = HexTextPrimary,
+        unfocusedTextColor = HexTextPrimary,
         focusedLabelColor = HexShardTeal,
         unfocusedLabelColor = HexTextSecondary,
         cursorColor = HexShardTeal,
@@ -482,7 +482,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             } else {
                                 "Supabase anon key is missing! Authentication is unavailable. Rebuild APK with SUPABASE_ANON_KEY."
                             },
-                            color = Color(0xFFF3B4B0),
+                            color = HexDanger,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -833,7 +833,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 text = strings.telegramBindingTitle,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                color = HexTextPrimary
                             )
 
                             Spacer(modifier = Modifier.height(6.dp))
@@ -900,7 +900,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             fontSize = 13.sp,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Medium,
-                                            color = Color.White,
+                                            color = HexTextPrimary,
                                             modifier = Modifier.weight(1f)
                                         )
 
@@ -969,7 +969,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 text = if (telegramVerified) strings.telegramConnected else "@HexShardBot",
                                                 fontWeight = FontWeight.Medium,
                                                 fontSize = 15.sp,
-                                                color = if (telegramVerified) HexShardTeal else Color.White
+                                                color = if (telegramVerified) HexShardTeal else HexTextPrimary
                                             )
                                             Text(
                                                 text = if (telegramVerified) {
@@ -1068,13 +1068,20 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                         errorMessage = null
                                                         telegramCodeInput = ""
                                                         scope.launch {
-                                                            activeChallenge = SupabaseAuthService.createTelegramChallenge(assignedAccountId, context)
+                                                            val fresh = SupabaseAuthService.createTelegramChallenge(assignedAccountId, context)
+                                                            activeChallenge = fresh
                                                             isLoading = false
-                                                            Toast.makeText(
-                                                                context,
-                                                                if (isRussian) "Новая ссылка создана" else "New challenge created",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
+                                                            if (fresh != null) {
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    if (isRussian) "Новая ссылка создана" else "New challenge created",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            } else {
+                                                                errorMessage = if (isRussian)
+                                                                    "Не удалось создать новую ссылку. Проверьте соединение."
+                                                                else "Could not create a new link. Check your connection."
+                                                            }
                                                         }
                                                     }
                                                 },
@@ -1147,7 +1154,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 text = strings.privateIdentityTitle,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                color = HexTextPrimary
                             )
 
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1222,7 +1229,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             textStyle = androidx.compose.ui.text.TextStyle(
                                                 fontSize = 19.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color.White,
+                                                color = HexTextPrimary,
                                                 fontFamily = FontFamily.Monospace,
                                                 letterSpacing = 1.5.sp
                                             ),
@@ -1367,7 +1374,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 text = strings.accountReadyTitle,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                color = HexTextPrimary
                             )
 
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1405,7 +1412,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             text = "@${assignedUsername.ifBlank { usernameInput.trim().removePrefix("@") }}",
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = Color.White
+                                            color = HexTextPrimary
                                         )
                                     }
 
@@ -1488,7 +1495,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                 Text(
                     if (isRussian) "Восстановление ключей E2EE" else "E2EE Key Recovery",
                     fontWeight = FontWeight.Medium,
-                    color = Color.White
+                    color = HexTextPrimary
                 )
             },
             text = {

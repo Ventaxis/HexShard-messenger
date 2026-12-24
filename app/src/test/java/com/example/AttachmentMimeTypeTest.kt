@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.repository.AttachmentRepository
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,26 @@ class AttachmentMimeTypeTest {
         assertFalse(AttachmentRepository.isMimeTypeAllowed(""))
         assertFalse(AttachmentRepository.isMimeTypeAllowed("not-a-mime"))
         assertFalse(AttachmentRepository.isMimeTypeAllowed("image/"))
+    }
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+    @Test
+    fun `forwarded media mime is sniffed from magic bytes`() {
+        val jpeg = bytes(0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10)
+        val png = bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val webp = "RIFF\u0000\u0000\u0000\u0000WEBP".toByteArray()
+        val mp4 = ByteArray(12).also {
+            "ftypisom".toByteArray().copyInto(it, 4)
+        }
+        val webm = bytes(0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00)
+        assertEquals("image/jpeg", AttachmentRepository.sniffMimeType(jpeg, "image"))
+        assertEquals("image/png", AttachmentRepository.sniffMimeType(png, "image"))
+        assertEquals("image/webp", AttachmentRepository.sniffMimeType(webp, "image"))
+        assertEquals("video/mp4", AttachmentRepository.sniffMimeType(mp4, "video"))
+        assertEquals("video/webm", AttachmentRepository.sniffMimeType(webm, "video"))
+        // Unknown bytes fall back to the category default, never to a bare "image"/"video".
+        assertEquals("image/jpeg", AttachmentRepository.sniffMimeType(bytes(1, 2, 3), "image"))
+        assertEquals("video/mp4", AttachmentRepository.sniffMimeType(bytes(1, 2, 3), "video"))
     }
 }

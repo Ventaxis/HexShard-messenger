@@ -18,8 +18,8 @@ android {
     applicationId = "com.ventaxiscorp.hexshard"
     minSdk = 24
     targetSdk = 36
-    versionCode = 36
-    versionName = "1.17.3"
+    versionCode = 37
+    versionName = "1.17.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

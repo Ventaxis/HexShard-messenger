@@ -117,7 +117,16 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.toastEvents.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.onAccountChanged()
+        // A token fetched before login was only stored as pending; entering the
+        // authenticated app must retry the upload so pushes work on first sign-in.
+        viewModel.uploadPushToken(context.applicationContext)
         val uid = com.example.data.SecurePrefsManager.getUserId(context)
         val token = com.example.data.SecurePrefsManager.getSupabaseAccessToken(context)
         if (uid.isNotBlank() && token.isNotBlank()) {
@@ -1950,11 +1959,6 @@ fun ChatArea(
                                     .clickable {
                                         val msg = messageToForward ?: return@clickable
                                         onForwardMessage(targetChat.id, msg)
-                                        Toast.makeText(
-                                            context,
-                                            "${strings.forward}: ${targetChat.name}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
                                         messageToForward = null
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -2537,9 +2541,9 @@ fun InputBarLayout(
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(initialText) {
-        if (initialText.isNotBlank()) {
-            text = initialText
-        }
+        // Always mirror the edit target: when editing is cancelled/saved initialText
+        // becomes "" and the stale edited draft must be cleared from the input.
+        text = initialText
     }
     val strings = LocalStrings.current
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain

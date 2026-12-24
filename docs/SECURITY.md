@@ -11,7 +11,7 @@ Living document, updated after each audit round. Last full audit: **2026-11-07**
 - Transport: HTTPS only (`usesCleartextTraffic="false"`), no trust-all SSL, no WebView, no JS bridges; QR content strictly validated (`^[a-zA-Z0-9_-]{32,2048}$`) and never opened as URL/intent
 - Logging: production build mutes all Timber output; debug-only DebugTree; no tokens/JWT/decrypted payloads logged
 - Edge functions: webhook secrets compared as SHA-256 digests (no length leak), single-use atomic challenges, strict persona validation
-- No Google services, no analytics, no telemetry — the server only ever sees ciphertext and opaque metadata
+- No analytics, no telemetry, no ads — the server only ever sees ciphertext and opaque metadata. Push notifications use Firebase Cloud Messaging for content-free pings (FCM device token and ping kind only; message text never reaches Firebase), and optional location sharing uses Google Play Services' fused location provider on the device
 
 ## Known trade-offs (tracked, not silently ignored)
 

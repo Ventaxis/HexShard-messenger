@@ -69,6 +69,40 @@ class AttachmentRepository(
             return clean in ALLOWED_MIME_TYPES
         }
 
+        /**
+         * Resolves a concrete MIME type from decrypted media bytes. Forwarded
+         * messages only carry the UI category ("image"/"video"), not the original
+         * MIME, so re-uploading them requires sniffing the magic header. Returns a
+         * whitelisted type only; falls back to the legacy category default.
+         */
+        fun sniffMimeType(bytes: ByteArray, fallbackCategory: String): String {
+            fun at(offset: Int, text: String): Boolean {
+                if (bytes.size < offset + text.length) return false
+                for (i in text.indices) {
+                    if (bytes[offset + i].toInt() and 0xFF != text[i].code) return false
+                }
+                return true
+            }
+
+            val sniffed = when {
+                bytes.size >= 3 && (bytes[0].toInt() and 0xFF) == 0xFF &&
+                    (bytes[1].toInt() and 0xFF) == 0xD8 && (bytes[2].toInt() and 0xFF) == 0xFF -> "image/jpeg"
+                bytes.size >= 8 && (bytes[0].toInt() and 0xFF) == 0x89 && at(1, "PNG") -> "image/png"
+                at(0, "GIF87a") || at(0, "GIF89a") -> "image/gif"
+                at(0, "RIFF") && at(8, "WEBP") -> "image/webp"
+                at(4, "ftyp") && (at(8, "heic") || at(8, "heix") || at(8, "hevc") || at(8, "hevx") ||
+                    at(8, "mif1") || at(8, "msf1") || at(8, "heif")) -> "image/heic"
+                at(4, "ftyp") -> "video/mp4"
+                bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0x1A &&
+                    (bytes[1].toInt() and 0xFF) == 0x45 && (bytes[2].toInt() and 0xFF) == 0xDF &&
+                    (bytes[3].toInt() and 0xFF) == 0xA3 -> "video/webm"
+                else -> null
+            }
+            if (sniffed != null && isMimeTypeAllowed(sniffed)) return sniffed
+            val fallback = if (fallbackCategory == "video") "video/mp4" else "image/jpeg"
+            return if (isMimeTypeAllowed(fallback)) fallback else "application/octet-stream"
+        }
+
         fun clearCacheForAccount(context: Context, accountId: String) {
             if (accountId.isBlank()) return
             try {
