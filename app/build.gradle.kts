@@ -18,8 +18,8 @@ android {
     applicationId = "com.ventaxiscorp.hexshard"
     minSdk = 24
     targetSdk = 36
-    versionCode = 34
-    versionName = "1.17.1"
+    versionCode = 35
+    versionName = "1.17.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -41,8 +41,9 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = true
-      isShrinkResources = true
+      // R8 minification broke startup on real devices: the first release-signed APK (1.17.0/1.17.1) failed to open. Keep the release build unminified; it is still signed with the CI release key.
+      isMinifyEnabled = false
+      isShrinkResources = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
