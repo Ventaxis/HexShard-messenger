@@ -55,6 +55,8 @@ class FakeChatDao : ChatDao {
     override suspend fun deleteMessageByServerId(serverId: String, accountId: String) {}
     override suspend fun deleteMessageByIdempotencyKey(key: String, accountId: String) {}
     override suspend fun updateMessageText(id: Int, text: String, timestamp: Long, accountId: String) {}
+    override suspend fun updateMessageSignatureValid(id: Int, valid: Boolean, accountId: String) {}
+    override suspend fun acceptRotatedStatuses(chatId: Int, meStatus: String, otherStatus: String, accountId: String) {}
     override suspend fun clearAllChatsForAccount(accountId: String) {}
     override suspend fun clearAllMessagesForAccount(accountId: String) {}
     override suspend fun insertOutbox(outbox: OutboxEntity): Long = 1L

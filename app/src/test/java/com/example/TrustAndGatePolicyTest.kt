@@ -82,20 +82,21 @@ class TrustAndGatePolicyTest {
         assertFalse(CryptoTrustPolicy.canHeal("integrity_error", newContentIsGood = false))
     }
 
-    // --- outbound encryption: TOFU pin wins over a substituted served key ---
+    // --- outbound encryption: follows the served key; inbound trust gates the rotation ---
 
     @Test
-    fun outboundEncryptionPrefersPinnedKeyOverChangedServedKey() {
+    fun outboundEncryptionFollowsServedKeyAfterRotation() {
         val served = ByteArray(32) { 1 }
         val pinned = ByteArray(32) { 2 }
-        // Server-side key substitution must never redirect outbound encryption.
-        assertEquals(pinned, CryptoTrustPolicy.outboundKey(served, pinned))
+        // A reinstall regenerates the peer's Keystore pair; encrypting to the stale
+        // local pin would produce messages the peer can never decrypt.
+        assertEquals(served, CryptoTrustPolicy.outboundKey(served, pinned))
     }
 
     @Test
-    fun outboundEncryptionFallsBackToServedKeyOnFirstContact() {
-        val served = ByteArray(32) { 1 }
-        assertEquals(served, CryptoTrustPolicy.outboundKey(served, null))
+    fun outboundEncryptionFallsBackToPinnedKeyWhenServedMissing() {
+        val pinned = ByteArray(32) { 2 }
+        assertEquals(pinned, CryptoTrustPolicy.outboundKey(null, pinned))
     }
 
     @Test
