@@ -91,12 +91,7 @@ fun AnimatedCrystalLogo(modifier: Modifier = Modifier, size: androidx.compose.ui
             },
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_launcher_dark),
-            contentDescription = "HexShard Logo",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit
-        )
+        BrandLogo(size = size, contentDescription = "HexShard Logo")
     }
 }
 

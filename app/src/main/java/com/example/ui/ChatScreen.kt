@@ -1288,8 +1288,10 @@ fun ChatArea(
     }).filter { it.text.isNotBlank() || it.isAttachment || it.audioUrl != null }
 
     // Lazy-list indices are NOT message indices: every calendar-day header occupies
-    // its own item. Scrolling to messages.size - 1 therefore landed short of the end,
-    // and with several day groups the list visibly jumped UP on each new message.
+    // its own item. The list also ends with a tiny anchor item: scrolling to the
+    // anchor aligns the true bottom of the last (possibly multi-screen AI) message
+    // with the viewport bottom, whereas scrolling to the last message item itself
+    // placed its TOP at the top and looked like a jump back to the start of the chat.
     val groupedMessages = remember(filteredMessages, strings) {
         filteredMessages.groupBy { msg ->
             val cal = java.util.Calendar.getInstance()
@@ -1303,8 +1305,8 @@ fun ChatArea(
             }
         }
     }
-    val lazyItemCount = groupedMessages.size + filteredMessages.size + if (isTyping) 1 else 0
-    val lastLazyIndex = (lazyItemCount - 1).coerceAtLeast(0)
+    val bottomAnchorIndex = groupedMessages.size + filteredMessages.size + if (isTyping) 1 else 0
+    val lazyItemCount = bottomAnchorIndex + 1
 
     // Follow new messages only when the user is already reading at the bottom, so
     // scrolling through history is never yanked away. Your own message always scrolls.
@@ -1312,26 +1314,29 @@ fun ChatArea(
         derivedStateOf {
             val info = listState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 3
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 4
         }
     }
     val lastMessageIsMine = filteredMessages.lastOrNull()?.isMe == true
+    val showScrollToBottom by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
 
-    LaunchedEffect(lastLazyIndex, isTyping, lastMessageIsMine) {
-        if (lazyItemCount <= 0) return@LaunchedEffect
+    LaunchedEffect(bottomAnchorIndex, isTyping, lastMessageIsMine) {
+        if (filteredMessages.isEmpty()) return@LaunchedEffect
         if (!userNearBottom && !lastMessageIsMine) return@LaunchedEffect
         // Long jumps (chat opens with a full history) go instantly; short ones animate.
-        if (lastLazyIndex - listState.firstVisibleItemIndex > 12) {
-            listState.scrollToItem(lastLazyIndex)
+        if (bottomAnchorIndex - listState.firstVisibleItemIndex > 12) {
+            listState.scrollToItem(bottomAnchorIndex)
         } else {
-            listState.animateScrollToItem(lastLazyIndex)
+            listState.animateScrollToItem(bottomAnchorIndex)
         }
     }
 
     val isImeVisible = WindowInsets.isImeVisible
     LaunchedEffect(isImeVisible) {
-        if (isImeVisible && lazyItemCount > 0) {
-            listState.animateScrollToItem(lastLazyIndex)
+        if (isImeVisible && filteredMessages.isNotEmpty() && (userNearBottom || lastMessageIsMine)) {
+            listState.animateScrollToItem(bottomAnchorIndex)
         }
     }
 
@@ -1736,7 +1741,46 @@ fun ChatArea(
                         TypingBubble(isDark = isDark, name = chat.name)
                     }
                 }
+                // Tiny bottom anchor so scroll-to-bottom lands on the actual end of
+                // the last message, even when an AI answer is taller than the screen.
+                item(key = "bottom_anchor") {
+                    Spacer(modifier = Modifier.height(1.dp))
+                }
             }
+            }
+
+            // Jump back to the newest message whenever the user has scrolled up.
+            AnimatedVisibility(
+                visible = showScrollToBottom && filteredMessages.isNotEmpty(),
+                enter = fadeIn(tween(HexMotion.ENTER_MS)) + scaleIn(tween(HexMotion.ENTER_MS)),
+                exit = fadeOut(tween(HexMotion.PRESS_MS)) + scaleOut(tween(HexMotion.PRESS_MS)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 10.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        coroutineScope.launch {
+                            listState.animateScrollToItem(bottomAnchorIndex)
+                        }
+                    },
+                    shape = CircleShape,
+                    color = headBg,
+                    border = BorderStroke(1.dp, border),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("scroll_to_bottom_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isRussian) "К последнему сообщению" else "Jump to latest message",
+                            tint = txtMain,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -3088,12 +3132,7 @@ fun OnlinePulseDot(
 
 @Composable
 fun HexagonLogo(size: Dp = 24.dp) {
-    Image(
-        painter = painterResource(id = R.drawable.ic_launcher_dark),
-        contentDescription = "HexShard Logo",
-        modifier = Modifier.size(size),
-        contentScale = ContentScale.Fit
-    )
+    BrandLogo(size = size, contentDescription = "HexShard Logo")
 }
 
 @Composable

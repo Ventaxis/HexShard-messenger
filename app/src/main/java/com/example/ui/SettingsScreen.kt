@@ -1630,7 +1630,7 @@ fun SettingsScreen(
                                     color = SpotifyGreen
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(text = profileData.displayName.ifBlank { "User" }, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = Color.White)
+                                Text(text = profileData.displayName.ifBlank { "User" }, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = HexTextPrimary)
                                 Text(text = "ID: ${profileData.userId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HexTextSecondary)
                                 if (profileData.hexNumber.isNotBlank()) {
                                     Text(text = "Number: ${profileData.hexNumber}", fontSize = 11.sp, color = SpotifyGreen)

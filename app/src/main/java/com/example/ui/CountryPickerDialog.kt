@@ -47,7 +47,7 @@ fun CountryPickerDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = HexDarkSurface,
-        contentColor = Color.White,
+        contentColor = HexTextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
@@ -74,7 +74,7 @@ fun CountryPickerDialog(
                     text = strings.selectCountry,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White
+                    color = HexTextPrimary
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
@@ -99,9 +99,9 @@ fun CountryPickerDialog(
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = HexShardTeal,
-                    unfocusedBorderColor = HexDarkSurfaceHover,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    unfocusedBorderColor = HexDarkBorder,
+                    focusedTextColor = HexTextPrimary,
+                    unfocusedTextColor = HexTextPrimary,
                     cursorColor = HexShardTeal
                 )
             )
@@ -132,7 +132,7 @@ fun CountryPickerDialog(
                         Text(
                             text = country.getDisplayName(isRussian),
                             fontSize = 16.sp,
-                            color = Color.White,
+                            color = HexTextPrimary,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
                         )
