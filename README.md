@@ -38,7 +38,7 @@ only ever sees ciphertext.
 
 ## Architecture
 
-- **Client**: 100% Kotlin, single Activity, Jetpack Compose (Material 3), Room + SQLCipher, Hilt, CameraX, zxing; Android 12+ (minSdk 31 — hardware ECDH key agreement in Keystore)
+- **Client**: 100% Kotlin, single Activity, Jetpack Compose (Material 3), Room + SQLCipher (`sqlcipher-android` 4.22.0), Hilt, CameraX, zxing, WebRTC 1.3.10; Android 12+ (minSdk 31 — hardware ECDH key agreement in Keystore); 64-bit native libraries are 16 KB page-size aligned
 - **Backend**: 12 Deno edge functions — Telegram auth (challenge/verify/recovery/unlink), virtual number reservation, AI proxy with quota, content-free push pings, account deletion, username/login sync, developer mode
 - **Database**: PostgreSQL with strict RLS — every RPC is `auth.uid()`-checked; recovery uses dedicated single-use tickets
 - **CI/CD**: every push runs unit tests (Robolectric) + edge-function tests (Deno); every `v*` tag auto-publishes a GitHub Release with an installable APK

@@ -74,6 +74,15 @@ class AttachmentRepository(
         }
 
         /**
+         * S-4: the raw-shared-secret decryption fallback exists only for pre-KDF
+         * attachments. Uploads with the current scheme store encryption_version = 2
+         * in the attachments table; null/0/1 are legacy (or unknown) metadata and
+         * keep the compatibility path.
+         */
+        internal fun allowLegacyRawFallback(encryptionVersion: Int?): Boolean =
+            encryptionVersion == null || encryptionVersion < 2
+
+        /**
          * Resolves a concrete MIME type from decrypted media bytes. Forwarded
          * messages only carry the UI category ("image"/"video"), not the original
          * MIME, so re-uploading them requires sniffing the magic header. Returns a
@@ -561,9 +570,28 @@ class AttachmentRepository(
                     }
                 }
 
+                // S-4: legacy raw-secret fallbacks are only for pre-KDF uploads.
+                // New uploads carry encryption_version = 2, so a failed AEAD under
+                // the derived keys must never silently downgrade to the raw
+                // long-term shared secret. Fetch the flag only on this failure path
+                // (happy-path downloads make no extra request).
+                var allowLegacyRaw = true
+                if (!decryptedOk && primaryKey !== sharedSecret) {
+                    val legacyVersion = fetchAttachmentEncryptionVersion(
+                        baseUrl, anonKey, accessToken, cleanPath
+                    )
+                    allowLegacyRaw = allowLegacyRawFallback(legacyVersion)
+                    if (!allowLegacyRaw) {
+                        Timber.w(
+                            "SECURITY: raw-secret attachment fallback refused " +
+                                "(encryption_version=$legacyVersion)"
+                        )
+                    }
+                }
+
                 // Legacy fallback: attachments encrypted directly with the raw
                 // sharedSecret (pre-KDF uploads) — pinned secret first...
-                if (!decryptedOk && primaryKey !== sharedSecret) {
+                if (!decryptedOk && allowLegacyRaw && primaryKey !== sharedSecret) {
                     try {
                         decryptedOk = decryptAttachmentWithKey(tempEncFile, tempDecFile, sharedSecret)
                     } catch (fallbackEx: Exception) {
@@ -575,7 +603,7 @@ class AttachmentRepository(
                 // ...then raw SERVED secret — legacy uploads encrypted under the
                 // key that was served at upload time, even if the pin changed later
                 // (appsec review F1, 2026-11-15).
-                if (!decryptedOk && servedSecret != null) {
+                if (!decryptedOk && allowLegacyRaw && servedSecret != null) {
                     try {
                         decryptedOk = decryptAttachmentWithKey(tempEncFile, tempDecFile, servedSecret)
                     } catch (servedRawEx: Exception) {
@@ -645,6 +673,39 @@ class AttachmentRepository(
         var lastReason: String? = null
             private set
         internal fun set(reason: String) { lastReason = reason }
+    }
+
+    /**
+     * Reads [attachments.encryption_version] for the row matching [storagePath].
+     * Metadata only (no content); returns null when the row is missing or the
+     * request fails — callers treat null as legacy so old attachments keep working.
+     */
+    private fun fetchAttachmentEncryptionVersion(
+        baseUrl: String,
+        anonKey: String,
+        accessToken: String,
+        storagePath: String
+    ): Int? {
+        return try {
+            val encoded = java.net.URLEncoder.encode(storagePath, "UTF-8").replace("+", "%20")
+            val url = "$baseUrl/rest/v1/attachments" +
+                "?select=encryption_version&storage_path=eq.$encoded&limit=1"
+            val req = SupabaseHttp.request(url, accessToken, anonKey).get().build()
+            val resp = httpClient.newCall(req).execute()
+            try {
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string() ?: return null
+                val arr = org.json.JSONArray(body)
+                if (arr.length() == 0) return null
+                val obj = arr.optJSONObject(0) ?: return null
+                if (obj.isNull("encryption_version")) null else obj.optInt("encryption_version", 0)
+            } finally {
+                resp.close()
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to read attachment encryption_version metadata")
+            null
+        }
     }
 
     /**

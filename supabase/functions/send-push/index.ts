@@ -93,24 +93,17 @@ Deno.serve(async (req) => {
 
   const admin = createService();
   // SEC-06: per-caller (20/min) and per-pair (5/min) push rate limit so a user
-  // cannot spam push notifications at arbitrary recipients.
+  // cannot spam push notifications at arbitrary recipients. The RPC checks and
+  // records the attempt atomically under a per-caller advisory lock (the old
+  // count-then-insert sequence let parallel requests exceed the limit).
   try {
-    const oneMinuteAgo = new Date(Date.now() - 60_000).toISOString();
-    const { count: callerCount } = await admin
-      .from("push_rate_limits")
-      .select("*", { count: "exact", head: true })
-      .eq("caller_id", uid)
-      .gt("created_at", oneMinuteAgo);
-    const { count: pairCount } = await admin
-      .from("push_rate_limits")
-      .select("*", { count: "exact", head: true })
-      .eq("caller_id", uid)
-      .eq("recipient_id", recipient)
-      .gt("created_at", oneMinuteAgo);
-    if ((callerCount ?? 0) >= 20 || (pairCount ?? 0) >= 5) {
+    const { data: allowed, error: rlError } = await admin.rpc("check_and_record_push_rate_limit", {
+      p_caller: uid,
+      p_recipient: recipient,
+    });
+    if (!rlError && allowed === false) {
       return new Response(JSON.stringify({ error: "Too many requests" }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
-    await admin.from("push_rate_limits").insert({ caller_id: uid, recipient_id: recipient });
   } catch (_rlErr) {
     // Best-effort: limiter storage errors must never block push delivery.
   }

@@ -21,8 +21,8 @@ android {
     // were left keyless. java.util.Base64/java.time also require 26+.
     minSdk = 31
     targetSdk = 36
-    versionCode = 40
-    versionName = "1.17.7"
+    versionCode = 41
+    versionName = "1.17.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -110,7 +110,7 @@ dependencies {
   implementation(libs.sqlite)
   implementation(libs.security.crypto)
   // WebRTC peer-to-peer audio/video calls (Maven Central fork of google-webrtc)
-  implementation("io.getstream:stream-webrtc-android:1.1.3")
+  implementation("io.getstream:stream-webrtc-android:1.3.10")
   implementation("com.google.firebase:firebase-messaging:24.1.0")
   implementation(libs.zxing.core)
   implementation(libs.play.services.location)

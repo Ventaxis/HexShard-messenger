@@ -71,6 +71,25 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --stacktrace --console=plain
 
+      - name: Verify 16 KB ELF alignment and ZIP alignment
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          rm -rf /tmp/apk-libs && mkdir -p /tmp/apk-libs
+          unzip -q "$APK" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d /tmp/apk-libs
+          fail=0
+          for so in $(find /tmp/apk-libs/lib -name '*.so' | sort); do
+            echo "== $so"
+            readelf -lW "$so" | awk '$1 == "LOAD" {print $NF}' | sort -u
+            if readelf -lW "$so" | awk '$1 == "LOAD" {print $NF}' | grep -qv '^0x4000$'; then
+              echo "::error::$so has a LOAD segment not aligned to 16 KB"
+              fail=1
+            fi
+          done
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort | tail -1)
+          "$ZIPALIGN" -c -P 16 -v 4 "$APK" > /tmp/zipalign16.log || fail=1
+          tail -3 /tmp/zipalign16.log
+          exit $fail
+
       - name: Prepare verified update metadata
         env:
           TAG: ${{ github.ref_name }}
