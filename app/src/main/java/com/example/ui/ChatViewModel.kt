@@ -280,9 +280,17 @@ class ChatViewModel @Inject constructor(
             repository.populateInitialDataIfNeeded()
         }
         // Covers every _selectedChatId assignment: resets the window and loads
-        // only the newest page (R3 pagination) for the selected chat.
+        // only the newest page (R3 pagination) for the selected chat. It also
+        // tells SyncManager which chat is on screen so other chats can show an
+        // unread badge, and clears the badge of the chat being opened.
         viewModelScope.launch {
-            _selectedChatId.collectLatest { initializeMessageWindow(it) }
+            _selectedChatId.collectLatest { id ->
+                com.example.data.ActiveChatTracker.setActiveChat(id)
+                if (id != null) {
+                    runCatching { repository.clearUnreadCount(id) }
+                }
+                initializeMessageWindow(id)
+            }
         }
     }
 
@@ -295,11 +303,17 @@ class ChatViewModel @Inject constructor(
 
     /** Activity returned to foreground: re-arm realtime and catch up missed messages. */
     fun onAppForeground() {
+        com.example.data.ActiveChatTracker.setForeground(true)
         try {
             repository.refreshAccount()
         } catch (_: Exception) {
             // Best-effort; realtime reconnect still runs on its own.
         }
+    }
+
+    /** Activity left the screen: incoming messages now count as unread. */
+    fun onAppBackground() {
+        com.example.data.ActiveChatTracker.setForeground(false)
     }
 
     fun ensureDefaultChats() {

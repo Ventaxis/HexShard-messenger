@@ -883,7 +883,7 @@ fun ChatListItem(
                         Text(
                             text = displayName,
                             color = txtMain,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -930,13 +930,35 @@ fun ChatListItem(
                         JumpingTypingIndicator(color = SpotifyGreen)
                     }
                 } else {
-                    Text(
-                        text = displayPreview,
-                        color = txtSec,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = displayPreview,
+                            color = if (chat.unreadCount > 0) txtMain else txtSec,
+                            fontSize = 13.sp,
+                            fontWeight = if (chat.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (chat.unreadCount > 0 && !isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = SpotifyGreen
+                            ) {
+                                Text(
+                                    text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -121,6 +121,7 @@ class MessageRepository(
         if (accountId.isBlank()) return@withContext
         val chat = chatDao.getChatById(chatId, accountId) ?: return@withContext
         chatDao.markAllAsRead(chatId, accountId)
+        chatDao.clearUnreadCount(chatId, accountId)
 
         // Mark on server as well
         val ctx = context ?: return@withContext

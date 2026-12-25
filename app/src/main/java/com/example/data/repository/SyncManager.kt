@@ -840,6 +840,15 @@ class SyncManager(
             // as tofu boxes under the app's SansSerif typography on some devices.
             val previewText = buildLocalizedPreview(content)
             chatDao.updateChatPreview(resolvedChatId, previewText, record.timeStr, System.currentTimeMillis(), currentUserId)
+            // Unread badge: only brand-new incoming peer messages in a chat the
+            // user is not currently looking at; old history re-synced after
+            // login/reinstall is not counted as unread.
+            if (!content.isMe && !record.isSelfMessage && !record.isAiConversation &&
+                !com.example.data.ActiveChatTracker.isChatActive(resolvedChatId) &&
+                com.example.data.ActiveChatTracker.isWithinUnreadWindow(parseCreatedAtMillis(record.obj))
+            ) {
+                chatDao.incrementUnreadCount(resolvedChatId, currentUserId)
+            }
             if (token.isNotBlank() && !content.isMe && !content.isDecryptionError && content.signatureValid && !record.isAiConversation) {
                 markDeliveredOnRemote(record.docId, baseUrl, anonKey, token)
             }
@@ -847,6 +856,20 @@ class SyncManager(
         } else {
             // Deduplicated insert (row already present): still a successful process
             true
+        }
+    }
+
+    /** Server `created_at` (Postgres `2026-12-25 15:00:32.445+00` / ISO) as epoch millis. */
+    private fun parseCreatedAtMillis(obj: org.json.JSONObject): Long? {
+        return try {
+            val raw = obj.optString("created_at")
+            if (raw.isBlank()) return null
+            var iso = raw.replace(' ', 'T')
+            if (iso.endsWith("+00")) iso = iso.dropLast(3) + "Z"
+            if (iso.endsWith("-00")) iso = iso.dropLast(3) + "Z"
+            java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            null
         }
     }
 

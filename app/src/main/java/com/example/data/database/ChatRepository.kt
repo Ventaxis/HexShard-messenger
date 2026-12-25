@@ -130,6 +130,12 @@ open class ChatRepository(
     open suspend fun markAllAsRead(chatId: Int) =
         messageRepository.markAllAsRead(chatId)
 
+    /** Clears the unread badge when a chat is opened (cheap, local only). */
+    suspend fun clearUnreadCount(chatId: Int) {
+        val accountId = getCurrentUserId()
+        if (accountId.isNotBlank()) chatDao.clearUnreadCount(chatId, accountId)
+    }
+
     open suspend fun editMessage(messageId: Int, newText: String) =
         messageRepository.editMessage(messageId, newText)
 

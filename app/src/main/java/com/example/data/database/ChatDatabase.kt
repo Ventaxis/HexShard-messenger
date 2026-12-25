@@ -232,6 +232,12 @@ interface ChatDao {
     @Query("UPDATE chats SET preview = :preview, time = :time, timestamp = :timestamp WHERE id = :chatId AND accountId = :accountId")
     suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String)
 
+    @Query("UPDATE chats SET unreadCount = unreadCount + 1 WHERE id = :chatId AND accountId = :accountId")
+    suspend fun incrementUnreadCount(chatId: Int, accountId: String)
+
+    @Query("UPDATE chats SET unreadCount = 0 WHERE id = :chatId AND accountId = :accountId")
+    suspend fun clearUnreadCount(chatId: Int, accountId: String)
+
     /**
      * Self-heal for chats created by older builds: attachment/outbox crypto keys
      * off recipientId, so a username stored there breaks media silently.

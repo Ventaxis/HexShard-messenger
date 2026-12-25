@@ -53,6 +53,11 @@ class MainActivity : ComponentActivity() {
         try { viewModel.onAppForeground() } catch (_: Exception) {}
     }
 
+    override fun onStop() {
+        super.onStop()
+        try { viewModel.onAppBackground() } catch (_: Exception) {}
+    }
+
     private val viewModel: ChatViewModel by lazy {
         val appComponent = (application as HexShardApplication).appComponent
         ViewModelProvider(this, object : ViewModelProvider.Factory {
