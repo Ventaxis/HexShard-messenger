@@ -8,7 +8,6 @@ import android.util.Base64
 import net.zetetic.database.sqlcipher.SQLiteConnection
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
-import timber.log.Timber
 
 object SQLCipherUtils {
     private const val PREFS_NAME = "hexshard_db_prefs"
@@ -17,14 +16,12 @@ object SQLCipherUtils {
     /**
      * sqlcipher-android 4.22.0 (16 KB page-size aligned native library) does not
      * load its own JNI library: the app must load it before opening the database.
-     * Loading in the object initializer runs exactly once per process.
+     * Loading in the object initializer runs exactly once per process. A missing
+     * library fails the initializer loudly (fail-closed) instead of surfacing an
+     * opaque UnsatisfiedLinkError later inside a Room transaction.
      */
     init {
-        try {
-            System.loadLibrary("sqlcipher")
-        } catch (e: UnsatisfiedLinkError) {
-            Timber.e(e, "Failed to load libsqlcipher")
-        }
+        System.loadLibrary("sqlcipher")
     }
 
     fun getPassphrase(context: Context): ByteArray {

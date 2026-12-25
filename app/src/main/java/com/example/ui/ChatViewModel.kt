@@ -204,7 +204,7 @@ class ChatViewModel @Inject constructor(
                 profile.avatarUrl?.let { url -> repository.context?.let { com.example.data.PeerAvatarStore.put(it, chat.recipientId, url) } }
                 // S-2: out-of-band key verification code derived from both identity keys.
                 // Uses the PINNED peer key (TOFU), so the shown code matches what we trust.
-                val safetyNumber = runCatching {
+                val safetyNumber: String? = try {
                     val trusted = repository.userRepository.getTrustedUserPublicKey(profile.id)
                     val peerKey = trusted?.pinnedKey ?: trusted?.key
                     if (peerKey == null) null
@@ -212,7 +212,11 @@ class ChatViewModel @Inject constructor(
                         com.example.crypto.E2ECryptoManager.getMyPublicKey(repository.getCurrentUserId()).encoded,
                         peerKey.encoded
                     )
-                }.getOrNull()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
                 _viewingPeerProfile.value = profile.copy(safetyNumber = safetyNumber)
             } else {
                 _chatCreateError.value = "Не удалось загрузить профиль. Проверьте соединение и попробуйте снова."

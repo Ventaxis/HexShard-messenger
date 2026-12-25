@@ -577,14 +577,21 @@ class AttachmentRepository(
                 // (happy-path downloads make no extra request).
                 var allowLegacyRaw = true
                 if (!decryptedOk && primaryKey !== sharedSecret) {
-                    val legacyVersion = fetchAttachmentEncryptionVersion(
+                    val lookup = fetchAttachmentEncryptionVersion(
                         baseUrl, anonKey, accessToken, cleanPath
                     )
-                    allowLegacyRaw = allowLegacyRawFallback(legacyVersion)
+                    allowLegacyRaw = when (lookup) {
+                        is AttachmentVersionLookup.Found -> allowLegacyRawFallback(lookup.version)
+                        // Older objects can exist without an attachments row — keep them readable.
+                        AttachmentVersionLookup.Missing -> true
+                        // Fail closed: if the version cannot be verified (network/HTTP/parse),
+                        // never downgrade to the raw long-term shared secret.
+                        AttachmentVersionLookup.Unavailable -> false
+                    }
                     if (!allowLegacyRaw) {
                         Timber.w(
                             "SECURITY: raw-secret attachment fallback refused " +
-                                "(encryption_version=$legacyVersion)"
+                                "(metadata=${lookup.javaClass.simpleName})"
                         )
                     }
                 }
@@ -675,17 +682,25 @@ class AttachmentRepository(
         internal fun set(reason: String) { lastReason = reason }
     }
 
+    /** Outcome of the S-4 metadata lookup: distinguishes "no row" from "could not check". */
+    private sealed class AttachmentVersionLookup {
+        data class Found(val version: Int?) : AttachmentVersionLookup()
+        object Missing : AttachmentVersionLookup()
+        object Unavailable : AttachmentVersionLookup()
+    }
+
     /**
      * Reads [attachments.encryption_version] for the row matching [storagePath].
-     * Metadata only (no content); returns null when the row is missing or the
-     * request fails — callers treat null as legacy so old attachments keep working.
+     * Metadata only (no content). A missing row keeps the compatibility path for
+     * very old objects; a failed request is reported as [AttachmentVersionLookup.Unavailable]
+     * so the caller fails closed and never allows the raw-secret fallback unverified.
      */
     private fun fetchAttachmentEncryptionVersion(
         baseUrl: String,
         anonKey: String,
         accessToken: String,
         storagePath: String
-    ): Int? {
+    ): AttachmentVersionLookup {
         return try {
             val encoded = java.net.URLEncoder.encode(storagePath, "UTF-8").replace("+", "%20")
             val url = "$baseUrl/rest/v1/attachments" +
@@ -693,18 +708,21 @@ class AttachmentRepository(
             val req = SupabaseHttp.request(url, accessToken, anonKey).get().build()
             val resp = httpClient.newCall(req).execute()
             try {
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
+                if (!resp.isSuccessful) return AttachmentVersionLookup.Unavailable
+                val body = resp.body?.string() ?: return AttachmentVersionLookup.Unavailable
                 val arr = org.json.JSONArray(body)
-                if (arr.length() == 0) return null
-                val obj = arr.optJSONObject(0) ?: return null
-                if (obj.isNull("encryption_version")) null else obj.optInt("encryption_version", 0)
+                if (arr.length() == 0) return AttachmentVersionLookup.Missing
+                val obj = arr.optJSONObject(0) ?: return AttachmentVersionLookup.Unavailable
+                val version = if (obj.isNull("encryption_version")) null
+                    else obj.optInt("encryption_version", -1)
+                if (version != null && version < 0) return AttachmentVersionLookup.Unavailable
+                AttachmentVersionLookup.Found(version)
             } finally {
                 resp.close()
             }
         } catch (e: Exception) {
             Timber.w(e, "Failed to read attachment encryption_version metadata")
-            null
+            AttachmentVersionLookup.Unavailable
         }
     }
 
