@@ -16,11 +16,13 @@ object SQLCipherUtils {
     /**
      * sqlcipher-android 4.22.0 (16 KB page-size aligned native library) does not
      * load its own JNI library: the app must load it before opening the database.
-     * Loading in the object initializer runs exactly once per process. A missing
-     * library fails the initializer loudly (fail-closed) instead of surfacing an
-     * opaque UnsatisfiedLinkError later inside a Room transaction.
+     * The load happens in [createSupportFactory] (the only path that opens the
+     * encrypted DB) rather than in the object initializer, so JVM-side helpers
+     * such as [clearPassphrase] stay usable in unit tests without native code.
+     * A missing library throws here (fail-closed) instead of surfacing an opaque
+     * UnsatisfiedLinkError later inside a Room transaction.
      */
-    init {
+    private fun ensureNativeLibraryLoaded() {
         System.loadLibrary("sqlcipher")
     }
 
@@ -52,6 +54,7 @@ object SQLCipherUtils {
      * Creates SQLCipher SupportFactory with memory security enabled and hardened crypto pragmas.
      */
     fun createSupportFactory(context: Context): SupportOpenHelperFactory {
+        ensureNativeLibraryLoaded()
         val passphrase = getPassphrase(context)
         val hook = object : SQLiteDatabaseHook {
             override fun preKey(connection: SQLiteConnection?) {}
