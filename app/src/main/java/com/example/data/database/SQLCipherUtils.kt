@@ -3,6 +3,7 @@ package com.example.data.database
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import java.security.SecureRandom
 import android.util.Base64
 import net.zetetic.database.sqlcipher.SQLiteConnection
@@ -16,11 +17,10 @@ object SQLCipherUtils {
     /**
      * sqlcipher-android 4.22.0 (16 KB page-size aligned native library) does not
      * load its own JNI library: the app must load it before opening the database.
-     * The load happens in [createSupportFactory] (the only path that opens the
-     * encrypted DB) rather than in the object initializer, so JVM-side helpers
-     * such as [clearPassphrase] stay usable in unit tests without native code.
-     * A missing library throws here (fail-closed) instead of surfacing an opaque
-     * UnsatisfiedLinkError later inside a Room transaction.
+     * It is loaded when the Room helper is actually created (first real DB open,
+     * see [createSupportFactory]) — not when the factory is constructed — so
+     * JVM/Robolectric tests can build the database object without native code,
+     * while a real device fails closed at the exact point native code is needed.
      */
     private fun ensureNativeLibraryLoaded() {
         System.loadLibrary("sqlcipher")
@@ -53,8 +53,7 @@ object SQLCipherUtils {
     /**
      * Creates SQLCipher SupportFactory with memory security enabled and hardened crypto pragmas.
      */
-    fun createSupportFactory(context: Context): SupportOpenHelperFactory {
-        ensureNativeLibraryLoaded()
+    fun createSupportFactory(context: Context): SupportSQLiteOpenHelper.Factory {
         val passphrase = getPassphrase(context)
         val hook = object : SQLiteDatabaseHook {
             override fun preKey(connection: SQLiteConnection?) {}
@@ -69,7 +68,16 @@ object SQLCipherUtils {
         }
         // enableWriteAheadLogging=false preserves the previous SupportFactory
         // default; the hook runs right after keying, exactly as before.
-        return SupportOpenHelperFactory(passphrase, hook, false)
+        val delegate = SupportOpenHelperFactory(passphrase, hook, false)
+        return object : SupportSQLiteOpenHelper.Factory {
+            override fun create(
+                configuration: SupportSQLiteOpenHelper.Configuration
+            ): SupportSQLiteOpenHelper {
+                // Lazy native load: runs on the first actual database open only.
+                ensureNativeLibraryLoaded()
+                return delegate.create(configuration)
+            }
+        }
     }
 
     /**
