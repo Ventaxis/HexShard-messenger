@@ -1750,38 +1750,21 @@ fun ChatArea(
             }
 
             // Jump back to the newest message whenever the user has scrolled up.
-            AnimatedVisibility(
+            ScrollToBottomButton(
                 visible = showScrollToBottom && filteredMessages.isNotEmpty(),
-                enter = fadeIn(tween(HexMotion.ENTER_MS)) + scaleIn(tween(HexMotion.ENTER_MS)),
-                exit = fadeOut(tween(HexMotion.PRESS_MS)) + scaleOut(tween(HexMotion.PRESS_MS)),
+                onClick = {
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(bottomAnchorIndex)
+                    }
+                },
+                headBg = headBg,
+                border = border,
+                txtMain = txtMain,
+                isRussian = isRussian,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = 10.dp)
-            ) {
-                Surface(
-                    onClick = {
-                        coroutineScope.launch {
-                            listState.animateScrollToItem(bottomAnchorIndex)
-                        }
-                    },
-                    shape = CircleShape,
-                    color = headBg,
-                    border = BorderStroke(1.dp, border),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("scroll_to_bottom_btn")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isRussian) "К последнему сообщению" else "Jump to latest message",
-                            tint = txtMain,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
+            )
         }
 
         // AI Error Banner
@@ -3127,6 +3110,44 @@ fun OnlinePulseDot(
                 .fillMaxSize()
                 .background(SpotifyGreen, shape = CircleShape)
         )
+    }
+}
+
+@Composable
+private fun ScrollToBottomButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    headBg: Color,
+    border: Color,
+    txtMain: Color,
+    isRussian: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(HexMotion.ENTER_MS)) + scaleIn(tween(HexMotion.ENTER_MS)),
+        exit = fadeOut(tween(HexMotion.PRESS_MS)) + scaleOut(tween(HexMotion.PRESS_MS)),
+        modifier = modifier
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = headBg,
+            border = BorderStroke(1.dp, border),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("scroll_to_bottom_btn")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isRussian) "К последнему сообщению" else "Jump to latest message",
+                    tint = txtMain,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
     }
 }
 
