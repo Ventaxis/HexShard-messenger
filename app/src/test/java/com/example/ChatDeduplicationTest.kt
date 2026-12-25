@@ -37,13 +37,18 @@ class FakeChatDao : ChatDao {
     override suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String) {}
     override suspend fun updateChatRecipientId(chatId: Int, recipientId: String, accountId: String) {}
     override fun getMessagesForChatForAccount(chatId: Int, accountId: String): Flow<List<MessageEntity>> = flowOf(emptyList())
+    override suspend fun getLatestMessagesForChat(chatId: Int, accountId: String, limit: Int): List<MessageEntity> = emptyList()
+    override suspend fun getMessagesBefore(chatId: Int, accountId: String, beforeTimestamp: Long, beforeId: Int, limit: Int): List<MessageEntity> = emptyList()
+    override fun getMessagesFromAnchor(chatId: Int, accountId: String, anchorTimestamp: Long, anchorId: Int): Flow<List<MessageEntity>> = flowOf(emptyList())
     override fun getMessagesForAiPersona(chatId: Int, accountId: String, personaId: String): Flow<List<MessageEntity>> = flowOf(emptyList())
     override suspend fun getAllAiMessagesForAccount(accountId: String): List<MessageEntity> = emptyList()
     override suspend fun insertMessage(message: MessageEntity): Long = 1L
     override suspend fun insertMessageIfNotExists(message: MessageEntity): Long = 1L
     override suspend fun updateMessageStatus(messageId: Int, status: String, accountId: String) {}
+    override suspend fun updateMessageStatusMonotonic(messageId: Int, status: String, accountId: String) {}
     override suspend fun updateMessageStatusByServerId(serverId: String, status: String, accountId: String) {}
     override suspend fun updateMessageStatusByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
+    override suspend fun updateMessageStatusMonotonicByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
     override suspend fun updateMessageReactions(messageId: Int, reactions: String, accountId: String) {}
     override suspend fun markAllAsRead(chatId: Int, accountId: String) {}
     override suspend fun getMessageById(id: Int, accountId: String): MessageEntity? = null
@@ -62,6 +67,7 @@ class FakeChatDao : ChatDao {
     override suspend fun insertOutbox(outbox: OutboxEntity): Long = 1L
     override suspend fun getPendingOutboxEntries(accountId: String): List<OutboxEntity> = emptyList()
     override suspend fun deleteOutboxByIdempotencyKey(idempotencyKey: String, accountId: String) {}
+    override suspend fun deleteOutboxByLocalMessageId(localMessageId: Int, accountId: String) {}
     override suspend fun clearAllOutboxForAccount(accountId: String) {}
     override suspend fun updateMessageServerIdByIdempotencyKey(idempotencyKey: String, serverId: String, status: String, accountId: String) {}
     override suspend fun updateOutboxAttempt(id: Long, status: String, timestamp: Long, error: String, accountId: String) {}
@@ -77,6 +83,7 @@ class FakeChatDao : ChatDao {
     override suspend fun getReadyPendingOutboxEntries(accountId: String): List<OutboxEntity> = emptyList()
     override suspend fun getMaxSequenceForConversation(conversationId: String, accountId: String): Long? = null
     override suspend fun updateMessageServerInfoByIdempotencyKey(idempotencyKey: String, serverId: String, sequence: Long, status: String, accountId: String) {}
+    override suspend fun updateMessageServerInfoMonotonicByIdempotencyKey(idempotencyKey: String, serverId: String, sequence: Long, status: String, accountId: String) {}
     override suspend fun getWaitingKeyOutboxEntries(accountId: String): List<OutboxEntity> = emptyList()
     override suspend fun updateOutboxPayload(id: Long, payload: String, signature: String, accountId: String) {}
     override suspend fun updateOutboxStatus(id: Long, status: String, accountId: String) {}

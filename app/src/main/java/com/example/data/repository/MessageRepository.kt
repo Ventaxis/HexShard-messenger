@@ -58,6 +58,37 @@ class MessageRepository(
             kotlinx.coroutines.flow.flowOf(emptyList())
         }
 
+    suspend fun getLatestMessagesForChat(
+        chatId: Int,
+        limit: Int,
+        accountId: String = getCurrentAccountId()
+    ): List<MessageEntity> = withContext(Dispatchers.IO) {
+        if (accountId.isBlank()) emptyList() else chatDao.getLatestMessagesForChat(chatId, accountId, limit)
+    }
+
+    suspend fun getMessagesBefore(
+        chatId: Int,
+        beforeTimestamp: Long,
+        beforeId: Int,
+        limit: Int,
+        accountId: String = getCurrentAccountId()
+    ): List<MessageEntity> = withContext(Dispatchers.IO) {
+        if (accountId.isBlank()) emptyList()
+        else chatDao.getMessagesBefore(chatId, accountId, beforeTimestamp, beforeId, limit)
+    }
+
+    fun getMessagesFromAnchor(
+        chatId: Int,
+        anchorTimestamp: Long,
+        anchorId: Int,
+        accountId: String = getCurrentAccountId()
+    ): Flow<List<MessageEntity>> =
+        if (accountId.isNotBlank()) {
+            chatDao.getMessagesFromAnchor(chatId, accountId, anchorTimestamp, anchorId).flowOn(Dispatchers.Default)
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+
     suspend fun getMessageById(messageId: Int, accountId: String = getCurrentAccountId()): MessageEntity? = withContext(Dispatchers.IO) {
         if (accountId.isBlank()) null else chatDao.getMessageById(messageId, accountId)
     }
@@ -574,7 +605,7 @@ class MessageRepository(
                 type = existingOutbox.type,
                 timeStr = existingOutbox.timeStr
             )
-            applySendResult(sendRes, existingOutbox.idempotencyKey, msgId, currentUserId)
+            applySendResult(sendRes, existingOutbox.idempotencyKey, msgId, currentUserId, existingOutbox.id)
         }
     }
 
@@ -598,7 +629,7 @@ class MessageRepository(
     ) {
         when (result) {
             is RemoteMessageSendResult.Success -> {
-                chatDao.updateMessageServerInfoByIdempotencyKey(
+                chatDao.updateMessageServerInfoMonotonicByIdempotencyKey(
                     idempotencyKey = idempotencyKey,
                     serverId = result.serverMessageId,
                     sequence = result.sequence,
@@ -606,7 +637,7 @@ class MessageRepository(
                     accountId = accountId
                 )
                 chatDao.deleteOutboxByIdempotencyKey(idempotencyKey, accountId)
-                updateMessageStatus(messageId, "sent", accountId)
+                chatDao.updateMessageStatusMonotonic(messageId, "sent", accountId)
             }
             is RemoteMessageSendResult.Failure -> {
                 if (outboxRowId >= 0) {

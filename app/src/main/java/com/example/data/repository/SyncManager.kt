@@ -472,6 +472,7 @@ class SyncManager(
         val isSelfMessage: Boolean,
         val isOutboundFromAnotherDevice: Boolean,
         val isAiConversation: Boolean,
+        val encryptionVersion: Int,
         val peerId: String,
         val conversationId: String
     )
@@ -531,6 +532,7 @@ class SyncManager(
         val isSelfMessage = SyncPolicy.isSavedMessages(obj, currentUserId)
         val isOutboundFromAnotherDevice = (sender == currentUserId && recipient != currentUserId && recipient.isNotBlank())
         val isAiConversation = SyncPolicy.isAiConversation(obj, currentUserId)
+        val encryptionVersion = obj.optInt("encryption_version", 2)
 
         val peerId = when {
             isSelfMessage -> "self"
@@ -561,6 +563,7 @@ class SyncManager(
             isSelfMessage = isSelfMessage,
             isOutboundFromAnotherDevice = isOutboundFromAnotherDevice,
             isAiConversation = isAiConversation,
+            encryptionVersion = encryptionVersion,
             peerId = peerId,
             conversationId = conversationId
         )
@@ -582,6 +585,11 @@ class SyncManager(
         var isDecryptionError = false
         var trustStatus = DecryptionTrustStatus.VERIFIED
 
+        // Only the server-seeded Saved Messages welcome of THIS account is plaintext.
+        // Never bypass E2EE for another sender/chat merely because encryption_version=0
+        // is attacker-controllable via send_message_idempotent.
+        val isPlaintextServerRow = record.isSelfMessage &&
+            record.idempotencyKey.startsWith("init_saved_msg_")
         if (record.isAiConversation) {
             // AI transcript RPC stores the user's prompt with recipient_id=ai_<persona>
             // and the reply with recipient_id=<account UUID>; sender_id is the account
@@ -591,6 +599,11 @@ class SyncManager(
             resolvedSender = if (isMe) "me" else {
                 if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "HexShard AI"
             }
+        } else if (isPlaintextServerRow) {
+            // Server-seeded Saved Messages welcome is stored with encryption_version=0
+            // (plaintext identifier). Treating it as ciphertext produced a permanent
+            // "[Corrupt payload: invalid encoding]" row that healing could not repair.
+            resolvedSender = if (isMe) "me" else record.sender
         } else {
             // E2EE message decryption
             // P0-06: For outbound message from another device of same account,
@@ -800,7 +813,7 @@ class SyncManager(
             conversationId = record.conversationId,
             serverMessageId = record.docId,
             signatureValid = content.signatureValid,
-            encryptionVersion = 2,
+            encryptionVersion = if (record.isSelfMessage && record.idempotencyKey.startsWith("init_saved_msg_")) 0 else 2,
             personaId = record.personaId,
             serverSequence = record.sequence
         )
@@ -1038,7 +1051,7 @@ class SyncManager(
 
             if (success) {
                 chatDao.deleteOutboxByIdempotencyKey(entry.idempotencyKey, currentUserId)
-                chatDao.updateMessageStatusByIdempotencyKey(entry.idempotencyKey, "sent", currentUserId)
+                chatDao.updateMessageStatusMonotonicByIdempotencyKey(entry.idempotencyKey, "sent", currentUserId)
             } else {
                 val newAttempts = entry.attempts + 1
                 val newStatus = if (newAttempts >= 5) "failed" else "pending"

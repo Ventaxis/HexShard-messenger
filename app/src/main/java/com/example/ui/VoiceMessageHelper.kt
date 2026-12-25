@@ -12,6 +12,9 @@ class VoiceMessageHelper(private val context: Context) {
     private var audioFile: File? = null
 
     fun startRecording() {
+        // Guard against a double start: overwriting a live MediaRecorder leaked it
+        // (and its file) without releasing the microphone.
+        if (mediaRecorder != null) cancelRecording()
         val fileName = "voice_msg_${UUID.randomUUID()}.ogg"
         audioFile = File(context.cacheDir, fileName)
 

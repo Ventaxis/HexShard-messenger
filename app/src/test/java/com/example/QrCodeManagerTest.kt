@@ -73,10 +73,10 @@ class QrCodeManagerTest {
             .apply()
 
         val repo = com.example.data.repository.UserRepository(context)
-        // Never-fail contract: without server credentials or while offline, returns secure local v2 token
+        // No server token may be invented locally: a random fallback token is unknown
+        // to resolve_profile_share_token and would always fail when scanned.
         val token = repo.createProfileShareToken(7)
-        assertNotNull(token)
-        assertTrue(token.length >= 32)
+        assertNull(token)
 
         // Valid v2 URI format parsing test
         val mockServerToken = "mock_server_token_1234567890abcdef1234567890"

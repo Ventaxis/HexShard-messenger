@@ -185,6 +185,9 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                 activeWallpaperChat?.let { com.example.data.ChatWallpaperStore.path(context, currentUserId, it.conversationId) }
             }
             val messages by viewModel.selectedChatMessages.collectAsStateWithLifecycle()
+            val hasMoreMessages by viewModel.hasMoreMessages.collectAsStateWithLifecycle()
+            val isLoadingOlderMessages by viewModel.isLoadingOlderMessages.collectAsStateWithLifecycle()
+            val loadOlderFailed by viewModel.loadOlderFailed.collectAsStateWithLifecycle()
             val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
             val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
             val isSending by viewModel.isSending.collectAsStateWithLifecycle()
@@ -250,7 +253,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onDownloadVoice = { url, key -> viewModel.downloadVoiceMessage(url, key) },
                                         onDownloadMedia = { url, key -> viewModel.downloadMediaMessage(url, key) },
                                         onRetryMessage = { msgId, chatId, text -> viewModel.retryMessage(msgId, chatId, text) },
-                                        onSendLocation = { viewModel.sendLocationMessage(context) },
+                                        onSendLocation = { loc -> viewModel.sendLocationMessage(context, loc) },
                                         selectedAiModel = selectedAiModel,
                                         onSwitchAiModel = { model -> viewModel.switchToAiChat(model) },
                                         aiError = aiErrorState,
@@ -262,7 +265,12 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onOpenProfile = { viewModel.openPeerProfile(activeChat) },
                                         onChangeWallpaper = { wallpaperRefresh++ },
                                         onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
-                                        wallpaperUri = activeWallpaper
+                                        wallpaperUri = activeWallpaper,
+                                        hasMoreMessages = hasMoreMessages,
+                                        isLoadingOlder = isLoadingOlderMessages,
+                                        autoLoadOlderFailed = loadOlderFailed,
+                                        onLoadOlder = { viewModel.loadOlderMessages(force = true) },
+                                        onAutoLoadOlder = { viewModel.loadOlderMessages() }
                                     )
                                 }
                             }
@@ -339,7 +347,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onDownloadMedia = { url, key -> viewModel.downloadMediaMessage(url, key) },
                                 onRetryMessage = { msgId, chatId, text -> viewModel.retryMessage(msgId, chatId, text) },
                                 onOpenProfile = { viewModel.openPeerProfile(activeChat) },
-                                onSendLocation = { viewModel.sendLocationMessage(context) },
+                                onSendLocation = { loc -> viewModel.sendLocationMessage(context, loc) },
                                 selectedAiModel = selectedAiModel,
                                 onSwitchAiModel = { model -> viewModel.switchToAiChat(model) },
                                 aiError = aiErrorState,
@@ -350,7 +358,12 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 allChats = chats,
                                 onChangeWallpaper = { wallpaperRefresh++ },
                                         onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
-                                wallpaperUri = activeWallpaper
+                                wallpaperUri = activeWallpaper,
+                                hasMoreMessages = hasMoreMessages,
+                                isLoadingOlder = isLoadingOlderMessages,
+                                autoLoadOlderFailed = loadOlderFailed,
+                                onLoadOlder = { viewModel.loadOlderMessages(force = true) },
+                                onAutoLoadOlder = { viewModel.loadOlderMessages() }
                             )
                         }
                     }
@@ -966,8 +979,8 @@ fun ChatListItem(
                     },
                     leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = Color.Red) }
                 )
-            } else if (!isAiChat) {
-                // The AI assistant is a system chat: no delete entries at all.
+            } else if (!isAiChat && !isSelfChat) {
+                // Regular chat: delete the chat or clear its messages.
                 DropdownMenuItem(
                     text = { Text(strings.deleteChat, color = Color.Red) },
                     onClick = {
@@ -985,7 +998,7 @@ fun ChatListItem(
                     leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = Color.Red) }
                 )
             } else {
-                // AI chat: clearing messages is fine, deleting the chat is not.
+                // AI chat and Saved Messages: clearing messages is fine, deleting the chat is not.
                 DropdownMenuItem(
                     text = { Text(strings.clearMessages, color = Color.Red) },
                     onClick = {
@@ -1185,7 +1198,7 @@ fun ChatArea(
     onDownloadVoice: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onDownloadMedia: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onRetryMessage: (Int, Int, String) -> Unit = { _, _, _ -> },
-    onSendLocation: () -> Unit = {},
+    onSendLocation: (com.example.util.LocationPayload) -> Unit = {},
     selectedAiModel: com.example.network.AiModelOption = com.example.network.AiModelOption.DEFAULT,
     onSwitchAiModel: (com.example.network.AiModelOption) -> Unit = {},
     aiError: AiUiError? = null,
@@ -1197,7 +1210,12 @@ fun ChatArea(
     onOpenProfile: () -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
     onAcceptPeerKeys: () -> Unit = {},
-    wallpaperUri: String? = null
+    wallpaperUri: String? = null,
+    hasMoreMessages: Boolean = false,
+    isLoadingOlder: Boolean = false,
+    autoLoadOlderFailed: Boolean = false,
+    onLoadOlder: () -> Unit = {},
+    onAutoLoadOlder: () -> Unit = onLoadOlder
 ) {
     var replyingToMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var editingMessage by remember { mutableStateOf<MessageEntity?>(null) }
@@ -1293,23 +1311,35 @@ fun ChatArea(
     // with the viewport bottom, whereas scrolling to the last message item itself
     // placed its TOP at the top and looked like a jump back to the start of the chat.
     val groupedMessages = remember(filteredMessages, strings) {
+        val todayCal = java.util.Calendar.getInstance()
+        val yesterdayCal = (todayCal.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        val locale = java.util.Locale.getDefault()
         filteredMessages.groupBy { msg ->
-            val cal = java.util.Calendar.getInstance()
-            val today = cal.get(java.util.Calendar.DAY_OF_YEAR)
-            cal.timeInMillis = msg.timestamp
-            val msgDay = cal.get(java.util.Calendar.DAY_OF_YEAR)
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = msg.timestamp }
+            val sameYear = cal.get(java.util.Calendar.YEAR) == todayCal.get(java.util.Calendar.YEAR)
+            val sameDayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR) == todayCal.get(java.util.Calendar.DAY_OF_YEAR)
+            val isYesterday = cal.get(java.util.Calendar.YEAR) == yesterdayCal.get(java.util.Calendar.YEAR) &&
+                cal.get(java.util.Calendar.DAY_OF_YEAR) == yesterdayCal.get(java.util.Calendar.DAY_OF_YEAR)
             when {
-                today == msgDay -> strings.today
-                today - msgDay == 1 -> strings.yesterday
-                else -> java.text.SimpleDateFormat("MMMM d", java.util.Locale.getDefault()).format(java.util.Date(msg.timestamp))
+                sameYear && sameDayOfYear -> strings.today
+                isYesterday -> strings.yesterday
+                // Include the year for older messages so 25 December of different
+                // years never collapse into the same group.
+                sameYear -> java.text.SimpleDateFormat("MMMM d", locale).format(java.util.Date(msg.timestamp))
+                else -> java.text.SimpleDateFormat("d MMMM yyyy", locale).format(java.util.Date(msg.timestamp))
             }
         }
     }
-    val bottomAnchorIndex = groupedMessages.size + filteredMessages.size + if (isTyping) 1 else 0
-    val lazyItemCount = bottomAnchorIndex + 1
+    // First LazyColumn item is the "load earlier" slot (kept even when hidden so
+    // the index math below is stable); then date headers, messages, typing, anchor.
+    val bottomAnchorIndex = 1 + groupedMessages.size + filteredMessages.size + if (isTyping) 1 else 0
 
     // Follow new messages only when the user is already reading at the bottom, so
     // scrolling through history is never yanked away. Your own message always scrolls.
+    // Keyed on the newest message id (not item count): loading older pages prepends
+    // items above and must not trigger a jump to the bottom.
     val userNearBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -1318,18 +1348,33 @@ fun ChatArea(
         }
     }
     val lastMessageIsMine = filteredMessages.lastOrNull()?.isMe == true
+    val newestMessageId = filteredMessages.lastOrNull()?.id
     val showScrollToBottom by remember {
         derivedStateOf { listState.canScrollForward }
     }
 
-    LaunchedEffect(bottomAnchorIndex, isTyping, lastMessageIsMine) {
-        if (filteredMessages.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(newestMessageId) {
+        if (newestMessageId == null || filteredMessages.isEmpty()) return@LaunchedEffect
         if (!userNearBottom && !lastMessageIsMine) return@LaunchedEffect
         // Long jumps (chat opens with a full history) go instantly; short ones animate.
         if (bottomAnchorIndex - listState.firstVisibleItemIndex > 12) {
             listState.scrollToItem(bottomAnchorIndex)
         } else {
             listState.animateScrollToItem(bottomAnchorIndex)
+        }
+    }
+    LaunchedEffect(isTyping) {
+        if (isTyping && filteredMessages.isNotEmpty() && userNearBottom) {
+            listState.animateScrollToItem(bottomAnchorIndex)
+        }
+    }
+    // Auto-load older pages while searching in-chat or when the active AI persona
+    // has no messages in the current page yet.
+    LaunchedEffect(filteredMessages.size, hasMoreMessages, isLoadingOlder, searchQuery, autoLoadOlderFailed) {
+        if (hasMoreMessages && !isLoadingOlder && !autoLoadOlderFailed &&
+            (filteredMessages.isEmpty() || searchQuery.isNotBlank())
+        ) {
+            onAutoLoadOlder()
         }
     }
 
@@ -1672,6 +1717,16 @@ fun ChatArea(
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center
                     )
+                    if (hasMoreMessages) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (isLoadingOlder) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                        } else {
+                            TextButton(onClick = onLoadOlder, modifier = Modifier.testTag("load_earlier_btn")) {
+                                Text(if (isRussian) "Загрузить ещё" else "Load earlier", color = SpotifyGreen, fontSize = 13.sp)
+                            }
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -1684,8 +1739,36 @@ fun ChatArea(
                         .fillMaxSize()
                         .testTag("messages_scroll_container")
                 ) {
+                    item(key = "load_earlier") {
+                        if (hasMoreMessages) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLoadingOlder) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = SpotifyGreen,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    TextButton(
+                                        onClick = onLoadOlder,
+                                        modifier = Modifier.testTag("load_earlier_btn")
+                                    ) {
+                                        Text(
+                                            text = if (isRussian) "Загрузить ещё" else "Load earlier",
+                                            color = SpotifyGreen,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     groupedMessages.forEach { (dateStr, msgs) ->
-                    item {
+                    item(key = "date_$dateStr") {
                         var isVisible by remember { mutableStateOf(false) }
                         LaunchedEffect(dateStr) { isVisible = true }
                         
@@ -2402,15 +2485,16 @@ fun MessageBubble(
                 }
                 if (!message.isMe && (!message.signatureValid || message.status == "integrity_error" || message.status == "key_rotated")) {
                     Spacer(modifier = Modifier.width(4.dp))
+                    val unverifiedLabel = if (LocalStrings.current == RussianStrings) "Не проверено" else "Unverified"
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Unverified Signature",
+                        contentDescription = unverifiedLabel,
                         tint = HexWarning,
                         modifier = Modifier.size(11.dp)
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Unverified",
+                        text = unverifiedLabel,
                         color = HexWarning,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -2563,7 +2647,7 @@ fun InputBarLayout(
     onAttachment: () -> Unit,
     onSendVoice: (java.io.File, Int) -> Unit,
     onSendMedia: (android.net.Uri, String) -> Unit = { _, _ -> },
-    onSendLocation: () -> Unit = {},
+    onSendLocation: (com.example.util.LocationPayload) -> Unit = {},
     initialText: String = ""
 ) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -2599,15 +2683,29 @@ fun InputBarLayout(
     var showLocationConfirmDialog by remember { mutableStateOf(false) }
     var previewLocation by remember { mutableStateOf<com.example.util.LocationPayload?>(null) }
     var isFetchingLocation by remember { mutableStateOf(false) }
+    var locationJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun triggerLocationFlow() {
+        locationJob?.cancel()
         showLocationConfirmDialog = true
         isFetchingLocation = true
         previewLocation = null
-        coroutineScope.launch {
-            previewLocation = com.example.util.LocationHelper.getCurrentLocation(context)
+        locationJob = coroutineScope.launch {
+            val loc = try {
+                com.example.util.LocationHelper.getCurrentLocation(context)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Location preview failed")
+                null
+            }
+            previewLocation = loc
             isFetchingLocation = false
         }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { locationJob?.cancel() }
     }
 
     val mediaPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -2642,9 +2740,14 @@ fun InputBarLayout(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            isRecording = true
-            recordDuration = 0
-            voiceHelper.startRecording()
+            // The long-press gesture that opened the permission dialog is already
+            // over; recording must only start on an active hold, never automatically.
+            android.widget.Toast.makeText(
+                context,
+                if (strings == RussianStrings) "Разрешение получено — удерживайте кнопку записи ещё раз"
+                else "Permission granted — hold the record button again",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         } else {
             android.widget.Toast.makeText(context, strings.micPermissionRequired, android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -2903,12 +3006,14 @@ fun InputBarLayout(
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
-                                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                        isRecording = true
-                                        recordDuration = 0
-                                        voiceHelper.startRecording()
-                                    } else {
-                                        permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    if (!isRecording) {
+                                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                            isRecording = true
+                                            recordDuration = 0
+                                            voiceHelper.startRecording()
+                                        } else {
+                                            permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                        }
                                     }
                                 },
                                 onDrag = { change: PointerInputChange, dragAmount: Offset ->
@@ -2950,7 +3055,11 @@ fun InputBarLayout(
 
     if (showLocationConfirmDialog) {
         AlertDialog(
-            onDismissRequest = { showLocationConfirmDialog = false },
+            onDismissRequest = {
+                locationJob?.cancel()
+                isFetchingLocation = false
+                showLocationConfirmDialog = false
+            },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.LocationOn, contentDescription = null, tint = SpotifyGreen)
@@ -3017,8 +3126,11 @@ fun InputBarLayout(
             confirmButton = {
                 Button(
                     onClick = {
-                        showLocationConfirmDialog = false
-                        onSendLocation()
+                        val loc = previewLocation
+                        if (loc != null) {
+                            showLocationConfirmDialog = false
+                            onSendLocation(loc)
+                        }
                     },
                     enabled = previewLocation != null && !isFetchingLocation,
                     colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
@@ -3031,7 +3143,11 @@ fun InputBarLayout(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLocationConfirmDialog = false }) {
+                TextButton(onClick = {
+                    locationJob?.cancel()
+                    isFetchingLocation = false
+                    showLocationConfirmDialog = false
+                }) {
                     Text(strings.cancel)
                 }
             }
@@ -3357,17 +3473,47 @@ fun MediaPayload(
     var showViewer by remember { mutableStateOf(false) }
     var saveStatus by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var imageAspect by remember { mutableStateOf<Float?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(url) {
         isLoading = true
-        val bytes = onDownloadMedia(url)
-        if (bytes != null) {
-            val ext = if (type == "image") ".jpg" else ".mp4"
-            val tempFile = java.io.File.createTempFile("decrypted_", ext, context.cacheDir)
-            tempFile.writeBytes(bytes)
-            mediaFile = tempFile
+        mediaFile?.delete()
+        mediaFile = null
+        imageAspect = null
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            var tempFile: java.io.File? = null
+            try {
+                val bytes = onDownloadMedia(url)
+                if (bytes == null) null else {
+                    val ext = if (type == "image") ".jpg" else ".mp4"
+                    val file = java.io.File.createTempFile("decrypted_", ext, context.cacheDir)
+                    tempFile = file
+                    file.writeBytes(bytes)
+                    // Owner report 2026-11-14: vertical photos were cropped into a fixed
+                    // 200dp box. Decode the real dimensions off the main thread and let the
+                    // bubble keep the image's own aspect ratio (clamped for usability).
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
+                    val aspect = if (opts.outWidth > 0 && opts.outHeight > 0) {
+                        opts.outWidth.toFloat() / opts.outHeight.toFloat()
+                    } else null
+                    tempFile = null
+                    Pair(file, aspect)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                tempFile?.delete()
+                throw e
+            } catch (e: Exception) {
+                tempFile?.delete()
+                timber.log.Timber.w(e, "Failed to prepare downloaded media")
+                null
+            }
+        }
+        if (result != null) {
+            mediaFile = result.first
+            imageAspect = result.second
         } else {
             // Short failure code (KEY / DECRYPT / HTTP_403...) from the download
             // path, shown under the broken-image icon for the owner's diagnostics.
@@ -3376,22 +3522,17 @@ fun MediaPayload(
         isLoading = false
     }
 
-    // Owner report 2026-11-14: vertical photos were cropped into a fixed
-    // 200dp box. Decode the real dimensions and let the bubble keep the
-    // image's own aspect ratio (clamped so extreme panoramas stay usable).
-    val imageAspect: Float? = remember(mediaFile) {
-        mediaFile?.let { file ->
-            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
-            if (opts.outWidth > 0 && opts.outHeight > 0) {
-                (opts.outWidth.toFloat() / opts.outHeight.toFloat())
-            } else null
+    DisposableEffect(url) {
+        onDispose {
+            // Decrypted media must not accumulate in cacheDir forever.
+            mediaFile?.delete()
         }
     }
+    val aspectValue = imageAspect
     val bubbleHeight = when {
         type != "image" -> 200.dp
-        imageAspect != null && imageAspect >= 1f -> (320.dp / imageAspect).coerceIn(120.dp, 320.dp)
-        imageAspect != null -> (420.dp * imageAspect).coerceIn(200.dp, 420.dp)
+        aspectValue != null && aspectValue >= 1f -> (320.dp / aspectValue).coerceIn(120.dp, 320.dp)
+        aspectValue != null -> (420.dp * aspectValue).coerceIn(200.dp, 420.dp)
         else -> 200.dp
     }
 
@@ -3497,7 +3638,9 @@ fun MediaPayload(
                     .clickable {
                         val file = mediaFile ?: return@clickable
                         coroutineScope.launch {
-                            saveStatus = saveMediaToGallery(context, file, type)
+                            saveStatus = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                saveMediaToGallery(context, file, type)
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -3532,6 +3675,10 @@ fun MediaPayload(
 /** Saves a decrypted media file to the device gallery (MediaStore) with a
  *  fallback to the app's external files dir. Returns a short user-facing status. */
 fun saveMediaToGallery(context: android.content.Context, file: java.io.File, type: String): String {
+    val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
+    val savedToGallery = if (isRu) "Сохранено в галерею" else "Saved to gallery"
+    val savedToAppFolder = if (isRu) "Сохранено в папку приложения" else "Saved to app folder"
+    val saveFailed = if (isRu) "Не удалось сохранить" else "Could not save"
     return try {
         val isImage = type == "image"
         val collection = if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -3547,21 +3694,37 @@ fun saveMediaToGallery(context: android.content.Context, file: java.io.File, typ
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "HexShard_${System.currentTimeMillis()}.${if (isImage) "jpg" else "mp4"}")
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, if (isImage) "image/jpeg" else "video/mp4")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
         }
         val uri = context.contentResolver.insert(collection, values)
         if (uri != null) {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
+            try {
+                val out = context.contentResolver.openOutputStream(uri)
+                    ?: throw java.io.IOException("MediaStore returned no output stream")
+                out.use { stream ->
+                    file.inputStream().use { it.copyTo(stream) }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val done = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    context.contentResolver.update(uri, done, null, null)
+                }
+            } catch (e: Exception) {
+                try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+                throw e
             }
-            "Сохранено в галерею"
+            savedToGallery
         } else {
             val dir = java.io.File(context.getExternalFilesDir(null), "media").apply { mkdirs() }
             file.copyTo(java.io.File(dir, file.name), overwrite = true)
-            "Сохранено в папку приложения"
+            savedToAppFolder
         }
     } catch (e: Exception) {
         timber.log.Timber.e(e, "Failed to save media")
-        "Не удалось сохранить"
+        saveFailed
     }
 }
 

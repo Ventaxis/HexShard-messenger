@@ -57,6 +57,10 @@ class ChatViewModel @Inject constructor(
     private val aiAssistantService: AiAssistantService
 ) : ViewModel() {
 
+    private companion object {
+        const val MESSAGE_PAGE_SIZE = 50
+    }
+
     /**
      * CODE-101: SettingsScreen used to construct its own ChatRepository/SyncManager,
      * leaking a second realtime connection. It now routes through the shared instance.
@@ -70,6 +74,24 @@ class ChatViewModel @Inject constructor(
 
     private val _selectedChatId = MutableStateFlow<Int?>(null)
     val selectedChatId: StateFlow<Int?> = _selectedChatId.asStateFlow()
+
+    // R3 keyset pagination window: latest page anchored at its oldest loaded row.
+    private class MessageWindowAnchor(val chatId: Int, val timestamp: Long, val id: Int)
+    private data class MessageWindowSnapshot(
+        val anchor: MessageWindowAnchor?,
+        val ready: Boolean,
+        val emptyChat: Boolean
+    )
+    private val _windowAnchor = MutableStateFlow<MessageWindowAnchor?>(null)
+    private val _windowReady = MutableStateFlow(false)
+    private val _windowEmpty = MutableStateFlow(false)
+    private val _hasMoreMessages = MutableStateFlow(false)
+    val hasMoreMessages: StateFlow<Boolean> = _hasMoreMessages.asStateFlow()
+    private val _isLoadingOlderMessages = MutableStateFlow(false)
+    val isLoadingOlderMessages: StateFlow<Boolean> = _isLoadingOlderMessages.asStateFlow()
+    private val _loadOlderFailed = MutableStateFlow(false)
+    val loadOlderFailed: StateFlow<Boolean> = _loadOlderFailed.asStateFlow()
+    private var windowGeneration = 0L
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -242,6 +264,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             repository.populateInitialDataIfNeeded()
         }
+        // Covers every _selectedChatId assignment: resets the window and loads
+        // only the newest page (R3 pagination) for the selected chat.
+        viewModelScope.launch {
+            _selectedChatId.collectLatest { initializeMessageWindow(it) }
+        }
     }
 
     fun onAccountChanged() {
@@ -278,7 +305,19 @@ class ChatViewModel @Inject constructor(
     val selectedChatMessages: StateFlow<List<MessageEntity>> = combine(
         _selectedChatId.flatMapLatest { id ->
             if (id == null) flowOf(emptyList())
-            else repository.getMessagesForChat(id)
+            else combine(_windowAnchor, _windowReady, _windowEmpty) { anchor, ready, empty ->
+                MessageWindowSnapshot(anchor, ready, empty)
+            }.flatMapLatest { snapshot ->
+                when {
+                    !snapshot.ready -> flowOf(emptyList())
+                    snapshot.anchor != null && snapshot.anchor.chatId == id ->
+                        repository.getMessagesFromAnchor(id, snapshot.anchor.timestamp, snapshot.anchor.id)
+                    // Confirmed-empty chat: keep the live flow so the first sent/received
+                    // message appears without re-entering (bounded to a brand-new chat).
+                    snapshot.emptyChat -> repository.getMessagesForChat(id)
+                    else -> flowOf(emptyList())
+                }
+            }
         },
         _selectedChatId,
         _selectedAiModel,
@@ -311,6 +350,83 @@ class ChatViewModel @Inject constructor(
         _selectedChatId.value = id
         viewModelScope.launch {
             repository.markAllAsRead(id)
+        }
+    }
+
+    private suspend fun initializeMessageWindow(chatId: Int?) {
+        val generation = ++windowGeneration
+        _isLoadingOlderMessages.value = false
+        _loadOlderFailed.value = false
+        _windowReady.value = false
+        _windowEmpty.value = false
+        _hasMoreMessages.value = false
+        if (chatId == null) {
+            _windowAnchor.value = null
+            return
+        }
+        _windowAnchor.value = null
+        var success = false
+        try {
+            val fetched = repository.getLatestMessagesForChat(chatId, MESSAGE_PAGE_SIZE + 1)
+            if (_selectedChatId.value != chatId || generation != windowGeneration) return
+            val page = fetched.take(MESSAGE_PAGE_SIZE)
+            _hasMoreMessages.value = fetched.size > MESSAGE_PAGE_SIZE
+            val oldest = page.lastOrNull()
+            _windowAnchor.value = oldest?.let { MessageWindowAnchor(chatId, it.timestamp, it.id) }
+            _windowEmpty.value = oldest == null
+            success = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            timber.log.Timber.w(e, "Failed to load initial message page")
+        } finally {
+            // Generation guard: an A→B→A switch must not let the cancelled A load mark
+            // the second A window ready with a stale/empty anchor.
+            if (generation == windowGeneration && _selectedChatId.value == chatId && success) {
+                _windowReady.value = true
+            }
+        }
+    }
+
+    /** Loads the next older page when the user taps "Load earlier"; [force] is the manual retry. */
+    fun loadOlderMessages(force: Boolean = false) {
+        val chatId = _selectedChatId.value ?: return
+        val anchor = _windowAnchor.value
+        if (anchor == null || anchor.chatId != chatId) return
+        if (!_hasMoreMessages.value || _isLoadingOlderMessages.value) return
+        if (!force && _loadOlderFailed.value) return
+        val generation = windowGeneration
+        _loadOlderFailed.value = false
+        _isLoadingOlderMessages.value = true
+        viewModelScope.launch {
+            try {
+                val fetched = repository.getMessagesBefore(
+                    chatId = chatId,
+                    beforeTimestamp = anchor.timestamp,
+                    beforeId = anchor.id,
+                    limit = MESSAGE_PAGE_SIZE + 1
+                )
+                if (_selectedChatId.value != chatId || generation != windowGeneration) return@launch
+                val page = fetched.take(MESSAGE_PAGE_SIZE)
+                _hasMoreMessages.value = fetched.size > MESSAGE_PAGE_SIZE
+                val oldest = page.lastOrNull()
+                if (oldest != null) {
+                    _windowAnchor.value = MessageWindowAnchor(chatId, oldest.timestamp, oldest.id)
+                } else {
+                    _hasMoreMessages.value = false
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Failed to load older messages")
+                if (generation == windowGeneration && _selectedChatId.value == chatId) {
+                    _loadOlderFailed.value = true
+                }
+            } finally {
+                if (generation == windowGeneration && _selectedChatId.value == chatId) {
+                    _isLoadingOlderMessages.value = false
+                }
+            }
         }
     }
 
@@ -389,6 +505,16 @@ class ChatViewModel @Inject constructor(
             if (chat != null && chat.isAiAssistant) {
                 // The AI assistant is a system chat: never deletable.
                 rejectAiChatDeletion()
+                return@launch
+            }
+            if (chat != null && chat.isSavedMessages) {
+                // Repository silently keeps Saved Messages; tell the user instead of
+                // clearing the selection as if the chat had been deleted.
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Чат «Избранное» удалить нельзя — можно только очистить сообщения."
+                    else "Saved Messages cannot be deleted — only cleared."
+                )
                 return@launch
             }
             if (_selectedChatId.value == chatId) {
@@ -623,7 +749,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun sendLocationMessage(context: android.content.Context) {
+    fun sendLocationMessage(context: android.content.Context, preset: com.example.util.LocationPayload? = null) {
         val cid = _selectedChatId.value ?: return
         if (!shouldAllowSend()) {
             showThrottleToast()
@@ -634,8 +760,17 @@ class ChatViewModel @Inject constructor(
             try {
                 // Repository lookup, NOT the search-filtered `chats` flow
                 val chat = repository.getChatById(cid) ?: return@launch
-                val locationData = com.example.util.LocationHelper.getCurrentLocation(context)
-                if (locationData == null) return@launch
+                // Send exactly the coordinates the user confirmed in the dialog;
+                // re-acquiring GPS here produced different/null coordinates.
+                val locationData = preset ?: com.example.util.LocationHelper.getCurrentLocation(context)
+                if (locationData == null) {
+                    emitToast(
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                            "Не удалось определить геопозицию. Включите GPS и попробуйте снова."
+                        else "Could not get your location. Turn on GPS and try again."
+                    )
+                    return@launch
+                }
                 val timeStr = getFormattedTime()
                 val idempotencyKey = generateIdempotencyKey()
                 val isSelfChat = chat.isSavedMessages
@@ -867,9 +1002,23 @@ class ChatViewModel @Inject constructor(
     fun deleteMessage(messageId: Int) {
         viewModelScope.launch {
             try {
-                repository.deleteMessage(messageId)
+                val ok = repository.deleteMessage(messageId)
+                if (!ok) {
+                    emitToast(
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                            "Не удалось удалить сообщение. Проверьте соединение и попробуйте снова."
+                        else "Could not delete the message. Check your connection and try again."
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 timber.log.Timber.e(e, "Failed to delete message $messageId")
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось удалить сообщение"
+                    else "Could not delete the message"
+                )
             }
         }
     }

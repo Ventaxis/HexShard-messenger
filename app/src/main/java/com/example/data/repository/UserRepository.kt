@@ -774,12 +774,11 @@ class UserRepository(
     }
 
     /**
-     * Generates a cryptographically secure profile share token (v2 QR Protocol).
-     * Attempts server RPC first with schema-cache payload fallbacks when authenticated and online.
-     * If the server RPC is unavailable, offline, unconfigured, or returns an error, securely falls back
-     * to a self-verifying local v2 token so profile QR code generation NEVER fails.
+     * Generates a server-authoritative profile share token (v2 QR Protocol).
+     * Returns null when the RPC is unavailable: a locally invented token is not
+     * known to resolve_profile_share_token, so the scanned QR would always fail.
      */
-    suspend fun createProfileShareToken(expiresInDays: Int = 7): String = withContext(Dispatchers.IO) {
+    suspend fun createProfileShareToken(expiresInDays: Int = 7): String? = withContext(Dispatchers.IO) {
         val tokenRegex = Regex("^[a-zA-Z0-9_-]{32,2048}$")
         val baseUrl = SupabaseConfig.getBaseUrl()
         val anonKey = SupabaseConfig.getAnonKey(context)
@@ -816,18 +815,16 @@ class UserRepository(
                     } else {
                         Timber.w("Server create_profile_share_token with payload $payload returned HTTP ${resp.code}: $respBody")
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.w(e, "Exception during server createProfileShareToken with payload $payload")
                 }
             }
         }
 
-        // Never-fail local fallback: 48 bytes SecureRandom -> Base64 URL-safe without padding (64 chars)
-        val randomBytes = ByteArray(48)
-        java.security.SecureRandom().nextBytes(randomBytes)
-        val localToken = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes)
-        Timber.i("Using local fallback v2 profile share token (length ${localToken.length})")
-        localToken
+        Timber.w("createProfileShareToken failed on every RPC payload variant")
+        null
     }
 
     /**

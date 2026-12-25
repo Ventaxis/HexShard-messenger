@@ -245,6 +245,17 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp ASC")
     fun getMessagesForChatForAccount(chatId: Int, accountId: String): Flow<List<MessageEntity>>
 
+    // Keyset pagination (R3): newest page, older page before an anchor, and the
+    // live visible window from the oldest loaded message to the newest.
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getLatestMessagesForChat(chatId: Int, accountId: String, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND (timestamp < :beforeTimestamp OR (timestamp = :beforeTimestamp AND id < :beforeId)) ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getMessagesBefore(chatId: Int, accountId: String, beforeTimestamp: Long, beforeId: Int, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND (timestamp > :anchorTimestamp OR (timestamp = :anchorTimestamp AND id >= :anchorId)) ORDER BY timestamp ASC, id ASC")
+    fun getMessagesFromAnchor(chatId: Int, accountId: String, anchorTimestamp: Long, anchorId: Int): Flow<List<MessageEntity>>
+
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp ASC")
     suspend fun getMessagesForChatForAccountList(chatId: Int, accountId: String): List<MessageEntity>
 
@@ -263,11 +274,19 @@ interface ChatDao {
     @Query("UPDATE messages SET status = :status WHERE id = :messageId AND accountId = :accountId")
     suspend fun updateMessageStatus(messageId: Int, status: String, accountId: String)
 
+    /** Like updateMessageStatus, but never downgrades a message the peer already read/delivered. */
+    @Query("UPDATE messages SET status = CASE WHEN status IN ('read','delivered') THEN status ELSE :status END WHERE id = :messageId AND accountId = :accountId")
+    suspend fun updateMessageStatusMonotonic(messageId: Int, status: String, accountId: String)
+
     @Query("UPDATE messages SET status = :status WHERE serverMessageId = :serverId AND accountId = :accountId")
     suspend fun updateMessageStatusByServerId(serverId: String, status: String, accountId: String)
 
     @Query("UPDATE messages SET status = :status WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
     suspend fun updateMessageStatusByIdempotencyKey(idempotencyKey: String, status: String, accountId: String)
+
+    /** Monotonic variant: a late "sent" confirmation must not overwrite "read"/"delivered". */
+    @Query("UPDATE messages SET status = CASE WHEN status IN ('read','delivered') THEN status ELSE :status END WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
+    suspend fun updateMessageStatusMonotonicByIdempotencyKey(idempotencyKey: String, status: String, accountId: String)
 
     @Query("UPDATE messages SET reactions = :reactions WHERE id = :messageId AND accountId = :accountId")
     suspend fun updateMessageReactions(messageId: Int, reactions: String, accountId: String)
@@ -287,6 +306,7 @@ interface ChatDao {
     @Transaction
     suspend fun deleteMessageAndOutbox(id: Int, accountId: String, idempotencyKey: String) {
         if (idempotencyKey.isNotBlank()) deleteOutboxByIdempotencyKey(idempotencyKey, accountId)
+        deleteOutboxByLocalMessageId(id, accountId)
         deleteMessage(id, accountId)
     }
 
@@ -344,6 +364,9 @@ interface ChatDao {
     @Query("DELETE FROM outbox WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
     suspend fun deleteOutboxByIdempotencyKey(idempotencyKey: String, accountId: String)
 
+    @Query("DELETE FROM outbox WHERE localMessageId = :localMessageId AND accountId = :accountId")
+    suspend fun deleteOutboxByLocalMessageId(localMessageId: Int, accountId: String)
+
     @Query("DELETE FROM outbox WHERE accountId = :accountId")
     suspend fun clearAllOutboxForAccount(accountId: String)
 
@@ -370,6 +393,10 @@ interface ChatDao {
 
     @Query("UPDATE messages SET serverMessageId = :serverId, serverSequence = :sequence, status = :status WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
     suspend fun updateMessageServerInfoByIdempotencyKey(idempotencyKey: String, serverId: String, sequence: Long, status: String, accountId: String)
+
+    /** Server metadata without downgrading a message already marked read/delivered. */
+    @Query("UPDATE messages SET serverMessageId = :serverId, serverSequence = :sequence, status = CASE WHEN status IN ('read','delivered') THEN status ELSE :status END WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
+    suspend fun updateMessageServerInfoMonotonicByIdempotencyKey(idempotencyKey: String, serverId: String, sequence: Long, status: String, accountId: String)
 
     @Query("SELECT * FROM outbox WHERE accountId = :accountId AND status = 'WAITING_FOR_PEER_KEY'")
     suspend fun getWaitingKeyOutboxEntries(accountId: String): List<OutboxEntity>

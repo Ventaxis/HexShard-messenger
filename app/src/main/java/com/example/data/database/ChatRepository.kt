@@ -64,6 +64,15 @@ open class ChatRepository(
     fun getMessagesForChat(chatId: Int): Flow<List<MessageEntity>> =
         messageRepository.getMessagesForChat(chatId)
 
+    suspend fun getLatestMessagesForChat(chatId: Int, limit: Int): List<MessageEntity> =
+        messageRepository.getLatestMessagesForChat(chatId, limit)
+
+    suspend fun getMessagesBefore(chatId: Int, beforeTimestamp: Long, beforeId: Int, limit: Int): List<MessageEntity> =
+        messageRepository.getMessagesBefore(chatId, beforeTimestamp, beforeId, limit)
+
+    fun getMessagesFromAnchor(chatId: Int, anchorTimestamp: Long, anchorId: Int): Flow<List<MessageEntity>> =
+        messageRepository.getMessagesFromAnchor(chatId, anchorTimestamp, anchorId)
+
     open suspend fun getChatById(chatId: Int): ChatEntity? =
         conversationRepository.getChatById(chatId)
 

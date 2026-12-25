@@ -1403,11 +1403,19 @@ fun SettingsScreen(
                 val userRepo = com.example.data.repository.UserRepository(context)
                 val token = userRepo.createProfileShareToken(7)
                 qrToken = token
+                if (token == null) {
+                    qrError = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось создать QR-код. Проверьте соединение и попробуйте снова."
+                    else "Could not create the QR code. Check your connection and try again."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                timber.log.Timber.e(e, "Exception creating profile share token, using local v2 token")
-                val randomBytes = ByteArray(48)
-                java.security.SecureRandom().nextBytes(randomBytes)
-                qrToken = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes)
+                timber.log.Timber.e(e, "Exception creating profile share token")
+                qrToken = null
+                qrError = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                    "Не удалось создать QR-код. Проверьте соединение и попробуйте снова."
+                else "Could not create the QR code. Check your connection and try again."
             } finally {
                 isGeneratingToken = false
             }

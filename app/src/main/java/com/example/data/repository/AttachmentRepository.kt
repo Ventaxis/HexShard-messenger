@@ -54,6 +54,10 @@ class AttachmentRepository(
         java.util.Base64.getEncoder().encodeToString(key.encoded).takeLast(6)
 
     companion object {
+        // Supabase bucket limit is 52,428,800 bytes; ciphertext adds a 12-byte IV
+        // and a 16-byte GCM tag, so cap the plaintext with a small margin.
+        private const val MAX_PLAINTEXT_BYTES = 52_428_800L - 64L
+
         private val ALLOWED_MIME_TYPES = setOf(
             "image/jpeg", "image/png", "image/webp", "image/gif",
             "image/heic", "image/heif",
@@ -113,6 +117,14 @@ class AttachmentRepository(
             } catch (e: Exception) {
                 Timber.w(e, "Error clearing attachment cache for account $accountId")
             }
+            // Also drop decrypted media temp files (MediaPayload writes decrypted_*).
+            try {
+                context.cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("decrypted_")) f.delete()
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "Error clearing decrypted media cache")
+            }
         }
     }
 
@@ -155,6 +167,13 @@ class AttachmentRepository(
             return@withContext null
         }
         val ctx = context ?: return@withContext null
+        val declaredSize = try {
+            ctx.contentResolver.openAssetFileDescriptor(inputUri, "r")?.use { it.length } ?: -1L
+        } catch (_: Exception) { -1L }
+        if (declaredSize > MAX_PLAINTEXT_BYTES) {
+            Timber.w("Upload aborted: attachment is $declaredSize bytes (limit $MAX_PLAINTEXT_BYTES)")
+            return@withContext null
+        }
         val currentUserId = SecurePrefsManager.getUserId(ctx)
         val accessToken = SecurePrefsManager.getSupabaseAccessToken(ctx)
         if (accessToken.isBlank()) {
@@ -191,6 +210,10 @@ class AttachmentRepository(
         recipientId: String
     ): String? = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext null
+        if (file.length() > MAX_PLAINTEXT_BYTES) {
+            Timber.w("Voice upload aborted: file is ${file.length()} bytes (limit $MAX_PLAINTEXT_BYTES)")
+            return@withContext null
+        }
         val currentUserId = SecurePrefsManager.getUserId(ctx)
         val accessToken = SecurePrefsManager.getSupabaseAccessToken(ctx)
         if (accessToken.isBlank()) {
@@ -209,7 +232,7 @@ class AttachmentRepository(
             conversationId = conversationId,
             recipientId = recipientId,
             idempotencyKey = idempotencyKey,
-            mimeType = "audio/mp4",
+            mimeType = "audio/ogg",
             tempPrefix = "enc_voice_",
             objectName = "voice_${UUID.randomUUID()}.bin",
             source = { FileInputStream(file) },
@@ -298,7 +321,12 @@ class AttachmentRepository(
                     CipherOutputStream(fileOut, cipher).use { cipherOut ->
                         val buffer = ByteArray(32 * 1024)
                         var bytesRead: Int
+                        var totalRead = 0L
                         while (it.read(buffer).also { bytesRead = it } != -1) {
+                            totalRead += bytesRead
+                            if (totalRead > MAX_PLAINTEXT_BYTES) {
+                                throw java.io.IOException("$logLabel exceeds the 50 MiB attachment limit")
+                            }
                             cipherOut.write(buffer, 0, bytesRead)
                         }
                     }
