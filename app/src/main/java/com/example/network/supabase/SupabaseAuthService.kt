@@ -358,6 +358,10 @@ object SupabaseAuthService {
             // The profile and device use the same generated public keys but independent
             // rows. Register them concurrently to remove one network round-trip wait.
             val deviceRegistration = async(Dispatchers.IO) {
+                // Never write a device row with blank keys: it would overwrite a
+                // previously published key pair with empty strings. The post-signup
+                // heal below retries generation/publishing when keys are missing.
+                if (identityPubKey.isBlank() || signingPubKey.isBlank()) return@async
                 try {
                     val deviceId = SecurePrefsManager.getDeviceId(context)
                     val devPayload = JSONObject().apply {
@@ -644,11 +648,13 @@ object SupabaseAuthService {
                 Base64.getEncoder().encodeToString(E2ECryptoManager.getMySigningPublicKey(accountId).encoded)
             } catch (_: Exception) { "" }
 
-            // Legacy profiles may predate key synchronization. Restore both required public
-            // keys from this device's Keystore; private keys never leave the device.
-            // SECURITY: only publish when the served profile row is actually blank.
-            // Unconditionally PATCHing would clobber another device's published identity
-            // keys and invalidate every peer's pinned TOFU key.
+            // Identity key publication. The device Keystore keys are generated on the
+            // device that is signing in now (for example after a reinstall), and the
+            // devices key directory is what peers read first. The legacy profiles
+            // mirror is kept aligned too — leaving old profile keys behind made any
+            // reader falling back to profiles encrypt to a key this device no longer
+            // owns. Only a successful row read may decide; a failed fetch never
+            // clobbers the published keys.
             if (identityPubKey.isNotBlank() && signingPubKey.isNotBlank()) {
                 try {
                     val servedUrl = "$baseUrl/rest/v1/profiles?id=eq.$accountId&select=public_key,signing_key"
@@ -659,18 +665,41 @@ object SupabaseAuthService {
                     val servedPub = servedObj?.optString("public_key", "") ?: ""
                     val servedSign = servedObj?.optString("signing_key", "") ?: ""
                     val rowRead = servedObj != null
-                    if (rowRead && com.example.data.repository.UserRepository.shouldPublishIdentityKeys(servedPub, servedSign)) {
+                    if (rowRead && (servedPub != identityPubKey || servedSign != signingPubKey)) {
                         val profileKeys = JSONObject().apply {
                             put("public_key", identityPubKey)
                             put("signing_key", signingPubKey)
                         }.toString().toRequestBody(SupabaseHttp.JSON_MEDIA)
                         SupabaseHttp.request("$baseUrl/rest/v1/profiles?id=eq.$accountId", accessToken, anonKey)
                             .patch(profileKeys).build().let {
-                                SupabaseHttp.client.newCall(it).execute().close()
+                                SupabaseHttp.client.newCall(it).execute().use { resp ->
+                                    if (!resp.isSuccessful) Timber.w("Profile public-key sync returned HTTP ${resp.code}")
+                                }
                             }
                     }
                 } catch (e: Exception) {
-                    Timber.w(e, "Profile public-key repair deferred")
+                    Timber.w(e, "Profile public-key sync deferred")
+                }
+
+                // Sync device public keys to the devices key directory (never blank).
+                try {
+                    val deviceId = SecurePrefsManager.getDeviceId(context)
+                    val devPayload = JSONObject().apply {
+                        put("account_id", accountId)
+                        put("device_id", deviceId)
+                        put("public_key", identityPubKey)
+                        put("signing_key", signingPubKey)
+                        put("platform", "android")
+                        put("device_name", "Android Device")
+                        put("last_seen_at", java.time.Instant.now().toString())
+                    }
+                    val devReq = SupabaseHttp.request("$baseUrl/rest/v1/devices?on_conflict=account_id", accessToken, anonKey)
+                        .header("Prefer", "resolution=merge-duplicates")
+                        .post(devPayload.toString().toRequestBody(SupabaseHttp.JSON_MEDIA))
+                        .build()
+                    SupabaseHttp.client.newCall(devReq).execute().close()
+                } catch (e: Exception) {
+                    Timber.d("Device key update deferred: ${e.message}")
                 }
             } else {
                 // Keystore read failed in this session: retry generation and publish
@@ -680,27 +709,6 @@ object SupabaseAuthService {
                 } catch (e: Exception) {
                     Timber.w(e, "Sign-in identity key heal deferred")
                 }
-            }
-
-            // Sync device public keys to Supabase devices table
-            try {
-                val deviceId = SecurePrefsManager.getDeviceId(context)
-                val devPayload = JSONObject().apply {
-                    put("account_id", accountId)
-                    put("device_id", deviceId)
-                    put("public_key", identityPubKey)
-                    put("signing_key", signingPubKey)
-                    put("platform", "android")
-                    put("device_name", "Android Device")
-                    put("last_seen_at", java.time.Instant.now().toString())
-                }
-                val devReq = SupabaseHttp.request("$baseUrl/rest/v1/devices?on_conflict=account_id", accessToken, anonKey)
-                    .header("Prefer", "resolution=merge-duplicates")
-                    .post(devPayload.toString().toRequestBody(SupabaseHttp.JSON_MEDIA))
-                    .build()
-                SupabaseHttp.client.newCall(devReq).execute().close()
-            } catch (e: Exception) {
-                Timber.d("Device key update deferred: ${e.message}")
             }
 
             // Commit verified session
@@ -713,6 +721,16 @@ object SupabaseAuthService {
                 virtualNumber = vNumber,
                 isTelegramVerified = isTgVerified
             )
+
+            // With the fresh session persisted, retry the keyless-account heal using
+            // the stored access token (it ran above before the token was saved).
+            if (identityPubKey.isBlank() || signingPubKey.isBlank()) {
+                try {
+                    com.example.data.repository.UserRepository(context).ensureMyKeysPublished(accountId)
+                } catch (e: Exception) {
+                    Timber.w(e, "Post-login identity key heal deferred")
+                }
+            }
 
             val formattedVNum = if (vNumber.isNotBlank()) com.example.util.VirtualNumberGenerator.format8Digits(vNumber) else ""
 

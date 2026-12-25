@@ -94,8 +94,8 @@ class UserRepository(
      * TOFU-guarded ECDH key fetch: pins the first key seen for a peer and surfaces
      * any later server-side substitution instead of silently trusting it.
      */
-    suspend fun getTrustedUserPublicKey(userId: String): TrustedKey? = withContext(Dispatchers.IO) {
-        val fetched = getOrFetchUserPublicKey(userId) ?: return@withContext null
+    suspend fun getTrustedUserPublicKey(userId: String, forceRefresh: Boolean = false): TrustedKey? = withContext(Dispatchers.IO) {
+        val fetched = getOrFetchUserPublicKey(userId, forceRefresh) ?: return@withContext null
         val ctx = context ?: return@withContext TrustedKey(fetched, false, null)
         val accountId = getCurrentUserId()
         if (accountId.isBlank()) return@withContext TrustedKey(fetched, false, null)
@@ -112,8 +112,8 @@ class UserRepository(
     }
 
     /** TOFU-guarded signing key fetch, mirroring getTrustedUserPublicKey. */
-    suspend fun getTrustedUserSigningKey(userId: String): TrustedKey? = withContext(Dispatchers.IO) {
-        val fetched = getOrFetchUserSigningKey(userId) ?: return@withContext null
+    suspend fun getTrustedUserSigningKey(userId: String, forceRefresh: Boolean = false): TrustedKey? = withContext(Dispatchers.IO) {
+        val fetched = getOrFetchUserSigningKey(userId, null, forceRefresh) ?: return@withContext null
         val ctx = context ?: return@withContext TrustedKey(fetched, false, null)
         val accountId = getCurrentUserId()
         if (accountId.isBlank()) return@withContext TrustedKey(fetched, false, null)
@@ -194,6 +194,25 @@ class UserRepository(
          */
         private fun encodeFilterValue(value: String): String =
             java.net.URLEncoder.encode(value, "UTF-8")
+
+        /**
+         * Profile media may only point into the project's own public Storage
+         * bucket. A peer-editable avatar_url/background pointing at an external
+         * host would make every chat view phone home to the attacker (tracking)
+         * or load arbitrary data: URIs; reject anything outside the bucket URL.
+         */
+        fun safePublicStorageUrl(baseUrl: String, raw: String?, bucket: String): String? {
+            val value = raw?.trim().orEmpty()
+            if (value.isBlank() || value == "null") return null
+            if (value.any { it.isWhitespace() || it == '\\' } || value.contains("..")) return null
+            val prefix = "$baseUrl/storage/v1/object/public/$bucket/"
+            return when {
+                value.startsWith("https://") || value.startsWith("http://") ->
+                    value.takeIf { it.startsWith(prefix) }
+                value.startsWith("//") || value.startsWith("data:") || value.contains("://") -> null
+                else -> prefix + value.trimStart('/')
+            }
+        }
     }
 
     /**
@@ -386,14 +405,10 @@ class UserRepository(
                     val ava = (obj.optString("avatar_url", "").ifBlank {
                         obj.optString("avatar_path", "")
                     }).takeIf { it.isNotBlank() }
-                    val fullAva = if (ava != null && !ava.startsWith("http") && !ava.startsWith("data:")) {
-                        "$baseUrl/storage/v1/object/public/avatars/$ava"
-                    } else ava
+                    val fullAva = safePublicStorageUrl(baseUrl, ava, "avatars")
                     // Background lives in the public profile-backgrounds bucket — build
                     // the full URL, a bare path cannot be loaded by Coil.
-                    val bgPath = obj.optString("profile_background_path", "")
-                        .takeIf { it.isNotBlank() && it != "null" }
-                        ?.let { if (it.startsWith("http")) it else "$baseUrl/storage/v1/object/public/profile-backgrounds/$it" }
+                    val bgPath = safePublicStorageUrl(baseUrl, obj.optString("profile_background_path", ""), "profile-backgrounds")
                     val bgType = obj.optString("profile_background_type", "").takeIf { it.isNotBlank() && it != "null" }
                     val bio = obj.optString("bio", "")
                     val dob = obj.optString("date_of_birth", "")
@@ -444,7 +459,7 @@ class UserRepository(
     /**
      * Retrieves the ECDH identity public key for a user from local cache or Supabase devices table.
      */
-    suspend fun getOrFetchUserPublicKey(userId: String): PublicKey? = withContext(Dispatchers.IO) {
+    suspend fun getOrFetchUserPublicKey(userId: String, forceRefresh: Boolean = false): PublicKey? = withContext(Dispatchers.IO) {
         val cleanId = userId.trim().removePrefix("@")
         val currentUserId = getCurrentUserId()
         if (cleanId.isBlank() || cleanId == "self" || cleanId == "me" || cleanId == currentUserId) {
@@ -453,7 +468,7 @@ class UserRepository(
 
         val now = System.currentTimeMillis()
         val cached = publicKeyCache[cleanId]
-        if (cached != null && (now - cached.fetchedAt < KEY_CACHE_TTL_MS)) {
+        if (!forceRefresh && cached != null && (now - cached.fetchedAt < KEY_CACHE_TTL_MS)) {
             return@withContext cached.key
         }
 
@@ -508,7 +523,7 @@ class UserRepository(
      * Retrieves the ECDSA signing public key for sender identity verification.
      * Supports optional deviceId for exact sender device signature binding.
      */
-    suspend fun getOrFetchUserSigningKey(userId: String, deviceId: String? = null): PublicKey? = withContext(Dispatchers.IO) {
+    suspend fun getOrFetchUserSigningKey(userId: String, deviceId: String? = null, forceRefresh: Boolean = false): PublicKey? = withContext(Dispatchers.IO) {
         val cleanId = userId.trim().removePrefix("@")
         val currentUserId = getCurrentUserId()
         if (cleanId.isBlank() || cleanId == "self" || cleanId == "me" || cleanId == currentUserId) {
@@ -518,7 +533,7 @@ class UserRepository(
         val cacheKey = if (!deviceId.isNullOrBlank()) "${cleanId}_$deviceId" else cleanId
         val now = System.currentTimeMillis()
         val cached = signingKeyCache[cacheKey]
-        if (cached != null && (now - cached.fetchedAt < KEY_CACHE_TTL_MS)) {
+        if (!forceRefresh && cached != null && (now - cached.fetchedAt < KEY_CACHE_TTL_MS)) {
             return@withContext cached.key
         }
 
@@ -657,7 +672,9 @@ class UserRepository(
                     val arr = JSONArray(body)
                     if (arr.length() == 0) return@withContext null
                     val obj = arr.getJSONObject(0)
-                    obj.optString("public_key", "") to obj.optString("signing_key", "")
+                    val pub = obj.optString("public_key", "").let { if (it == "null") "" else it }
+                    val sign = obj.optString("signing_key", "").let { if (it == "null") "" else it }
+                    pub to sign
                 }
             } catch (e: Exception) {
                 Timber.w(e, "fetchProfileKeysDirect failed for ${accountId.take(8)}")
@@ -680,6 +697,10 @@ class UserRepository(
             val signKey = E2ECryptoManager.getMySigningPublicKey(userId)
             val pubBase64 = Base64.getEncoder().encodeToString(pubKey.encoded)
             val signBase64 = Base64.getEncoder().encodeToString(signKey.encoded)
+            if (pubBase64.isBlank() || signBase64.isBlank()) {
+                Timber.w("Refusing to upload blank identity keys")
+                return@withContext false
+            }
             val deviceId = ctx.let { SecurePrefsManager.getDeviceId(it) }
 
             // Update profiles table with both public identity key and digital signing key
@@ -711,7 +732,7 @@ class UserRepository(
                 put("last_seen_at", java.time.Instant.now().toString())
             }.toString().toRequestBody(SupabaseHttp.JSON_MEDIA)
 
-            val deviceReq = SupabaseHttp.request("$baseUrl/rest/v1/devices", token, anonKey)
+            val deviceReq = SupabaseHttp.request("$baseUrl/rest/v1/devices?on_conflict=account_id", token, anonKey)
                 .header("Prefer", "resolution=merge-duplicates")
                 .post(deviceBody)
                 .build()

@@ -46,6 +46,7 @@ class FakeChatDao : ChatDao {
     override suspend fun insertMessageIfNotExists(message: MessageEntity): Long = 1L
     override suspend fun updateMessageStatus(messageId: Int, status: String, accountId: String) {}
     override suspend fun updateMessageStatusMonotonic(messageId: Int, status: String, accountId: String) {}
+    override suspend fun updateMessageStatusIfNotSent(messageId: Int, status: String, accountId: String) {}
     override suspend fun updateMessageStatusByServerId(serverId: String, status: String, accountId: String) {}
     override suspend fun updateMessageStatusByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
     override suspend fun updateMessageStatusMonotonicByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
@@ -71,6 +72,7 @@ class FakeChatDao : ChatDao {
     override suspend fun clearAllOutboxForAccount(accountId: String) {}
     override suspend fun updateMessageServerIdByIdempotencyKey(idempotencyKey: String, serverId: String, status: String, accountId: String) {}
     override suspend fun updateOutboxAttempt(id: Long, status: String, timestamp: Long, error: String, accountId: String) {}
+    override suspend fun markOutboxAttemptStarted(id: Long, status: String, timestamp: Long, error: String, accountId: String) {}
     override suspend fun retryOutboxEntry(id: Long, accountId: String) {}
     override suspend fun recoverStaleSendingOutbox(accountId: String): Int = 0
     override suspend fun backfillLegacyChatsAccountId(targetAccountId: String): Int = 0

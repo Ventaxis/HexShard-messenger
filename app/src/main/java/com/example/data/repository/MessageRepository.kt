@@ -465,74 +465,59 @@ class MessageRepository(
                 // back to idempotencyKey where a client key is acceptable.
                 serverMessageId = ""
             )
-            val messageId = chatDao.insertMessage(message)
-            conversationRepository.updateChatPreview(chatId, com.example.util.TextSanitizer.stripMarkdown(text), timeStr, message.timestamp)
-
             // AI prompts are persisted server-side by sendAiTranscript's dedicated flow —
             // a generic outbox entry would be flushed later WITHOUT personaId and
             // corrupt the AI conversation. AI chats never enter the generic outbox.
             val needsGenericOutbox = isMe && idempotencyKey.isNotEmpty() && !isAiChat
+            val messageId: Long
+            var queuedOutboxId = 0L
+            if (needsGenericOutbox) {
+                // Atomic local echo + durable outbox: if the process dies before the
+                // background coroutine encrypts/sends, the row still has a retry
+                // vehicle (WAITING_FOR_PEER_KEY, blank payload) that the flush loop
+                // re-encrypts. Previously the row was stranded "pending" forever.
+                val queuedOutbox = OutboxEntity(
+                    accountId = currentUserId,
+                    localMessageId = 0,
+                    chatId = chatId,
+                    conversationId = conversationId,
+                    idempotencyKey = idempotencyKey,
+                    senderId = currentUserId,
+                    recipientId = if (isSelfChat) currentUserId else cryptoRecipientId,
+                    payload = "",
+                    signature = "",
+                    type = type,
+                    timeStr = timeStr,
+                    attempts = 0,
+                    status = "WAITING_FOR_PEER_KEY",
+                    createdAt = System.currentTimeMillis()
+                )
+                val ids = chatDao.insertMessageAndOutbox(message, queuedOutbox)
+                messageId = ids.first
+                queuedOutboxId = ids.second
+            } else {
+                messageId = chatDao.insertMessage(message)
+            }
+            conversationRepository.updateChatPreview(chatId, com.example.util.TextSanitizer.stripMarkdown(text), timeStr, message.timestamp)
+
             if (!needsGenericOutbox) return@withContext messageId
 
             backgroundScope.launch {
-                var outboxRowId = 0L
+                val outboxRowId = queuedOutboxId
+                var encryptedQueued = false
                 try {
-                    val encryptedPayload = try {
-                        cryptoRepository.encryptOutboundMessage(
-                            currentUserId = currentUserId,
-                            recipientId = if (isSelfChat) currentUserId else cryptoRecipientId,
-                            conversationId = conversationId,
-                            idempotencyKey = idempotencyKey,
-                            plainText = payloadToEncrypt,
-                            isSelfOrAi = isSelfChat
-                        )
-                    } catch (encEx: Exception) {
-                        if (encEx is kotlinx.coroutines.CancellationException) throw encEx
-                        // PeerKeyUnavailable OR any other encryption failure (Keystore
-                        // glitch, key-directory RPC outage): the local message row
-                        // already exists but has no retry vehicle yet. Insert a durable
-                        // blank-payload entry the 60s flush loop re-encrypts later —
-                        // otherwise the row is stranded "pending" forever with no
-                        // outbox record and no way to recover it.
-                        chatDao.insertOutbox(
-                            OutboxEntity(
-                                accountId = currentUserId,
-                                localMessageId = 0,
-                                chatId = chatId,
-                                conversationId = conversationId,
-                                idempotencyKey = idempotencyKey,
-                                senderId = currentUserId,
-                                recipientId = cryptoRecipientId,
-                                payload = "",
-                                signature = "",
-                                type = type,
-                                timeStr = timeStr,
-                                attempts = 0,
-                                status = "WAITING_FOR_PEER_KEY",
-                                createdAt = System.currentTimeMillis()
-                            )
-                        )
-                        return@launch
-                    }
-                    outboxRowId = chatDao.insertOutbox(
-                        OutboxEntity(
-                            accountId = currentUserId,
-                            localMessageId = 0,
-                            chatId = chatId,
-                            conversationId = conversationId,
-                            idempotencyKey = idempotencyKey,
-                            senderId = currentUserId,
-                            recipientId = if (isSelfChat) currentUserId else cryptoRecipientId,
-                            payload = encryptedPayload.base64Payload,
-                            signature = encryptedPayload.base64Signature,
-                            type = type,
-                            timeStr = timeStr,
-                            attempts = 0,
-                            status = "sending",
-                            createdAt = System.currentTimeMillis()
-                        )
+                    val encryptedPayload = cryptoRepository.encryptOutboundMessage(
+                        currentUserId = currentUserId,
+                        recipientId = if (isSelfChat) currentUserId else cryptoRecipientId,
+                        conversationId = conversationId,
+                        idempotencyKey = idempotencyKey,
+                        plainText = payloadToEncrypt,
+                        isSelfOrAi = isSelfChat
                     )
-                    chatDao.updateMessageStatus(messageId.toInt(), "sending", currentUserId)
+                    // Also flips the outbox row from WAITING_FOR_PEER_KEY to pending.
+                    chatDao.updateOutboxPayload(outboxRowId, encryptedPayload.base64Payload, encryptedPayload.base64Signature, currentUserId)
+                    encryptedQueued = true
+                    chatDao.updateMessageStatusIfNotSent(messageId.toInt(), "sending", currentUserId)
                     // Offline: leave the encrypted payload queued for the flush loop —
                     // a NOT_AUTHENTICATED failure would terminally mark it "error".
                     if (isRemoteAuthed) {
@@ -549,12 +534,19 @@ class MessageRepository(
                         )
                         applySendResult(sendResult, idempotencyKey, messageId.toInt(), currentUserId, outboxRowId)
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (netEx: Exception) {
-                    Timber.e(netEx, "Background message send failed, will retry via outbox")
-                    if (outboxRowId > 0) {
+                    if (encryptedQueued) {
+                        Timber.e(netEx, "Background message send failed, will retry via outbox")
                         chatDao.updateOutboxAttempt(outboxRowId, "pending", System.currentTimeMillis(), netEx.message ?: "Network error", currentUserId)
+                    } else {
+                        // Encryption failed (peer key not published yet, Keystore glitch):
+                        // the atomically queued WAITING_FOR_PEER_KEY row is re-encrypted
+                        // by the flush loop; keep the UI row visibly queued.
+                        Timber.w(netEx, "Outbound encryption deferred; message stays queued")
                     }
-                    chatDao.updateMessageStatus(messageId.toInt(), "pending", currentUserId)
+                    chatDao.updateMessageStatusIfNotSent(messageId.toInt(), "pending", currentUserId)
                 }
             }
 
@@ -733,7 +725,14 @@ class MessageRepository(
 
             if (!isSuccess) {
                 Timber.e("send_message_idempotent failed (HTTP $initialCode): $respBody")
-                val isRetryable = initialCode >= 500 || initialCode == 429 || initialCode == 408
+                // A member/conversation check can fail transiently while the
+                // create_conversation outbox entry has not reached the server yet;
+                // keep such rows queued instead of terminally marking them "error".
+                val retryableServerState = respBody.contains("Not a member", ignoreCase = true) ||
+                    respBody.contains("Conversation", ignoreCase = true) ||
+                    respBody.contains("Access denied", ignoreCase = true) ||
+                    respBody.contains("not found", ignoreCase = true)
+                val isRetryable = initialCode >= 500 || initialCode == 429 || initialCode == 408 || retryableServerState
                 return@withContext RemoteMessageSendResult.Failure("HTTP_$initialCode", respBody.ifBlank { "HTTP $initialCode" }, isRetryable)
             }
 

@@ -46,6 +46,13 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Returning from background/Doze: re-arm realtime and run a catch-up pass
+        // so messages received while the WebSocket was down appear immediately.
+        try { viewModel.onAppForeground() } catch (_: Exception) {}
+    }
+
     private val viewModel: ChatViewModel by lazy {
         val appComponent = (application as HexShardApplication).appComponent
         ViewModelProvider(this, object : ViewModelProvider.Factory {

@@ -597,8 +597,8 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (isRu) "Зашифрованный конверт ключей в облаке (PBKDF2 100k раундов + AES-256-GCM). Позволяет восстановить ключи шифрования и историю после сброса устройства."
-                        else "Zero-Knowledge cloud envelope protected by your secret passphrase (PBKDF2 100k rounds + AES-256-GCM). Allows restoring chat encryption keys and history after device reset.",
+                        text = if (isRu) "Зашифрованный конверт ключей в облаке (PBKDF2 600k раундов + AES-256-GCM). Позволяет восстановить ключи шифрования и историю после сброса устройства."
+                        else "Zero-Knowledge cloud envelope protected by your secret passphrase (PBKDF2 600k rounds + AES-256-GCM). Allows restoring chat encryption keys and history after device reset.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2218,7 +2218,7 @@ fun SettingsScreen(
                         color = HexTextPrimary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    var selectedIcon by remember { mutableStateOf(com.example.ui.theme.AppIconManager.saved(context)) }
+                    val selectedIcon by com.example.ui.theme.AppIconManager.current.collectAsState()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2235,12 +2235,12 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable {
-                                        selectedIcon = iconTheme
                                         com.example.ui.theme.AppIconManager.apply(context, iconTheme)
                                         Toast.makeText(
                                             context,
-                                            if (isRu) "Иконка обновится через пару секунд" else "The icon will update in a moment",
-                                            Toast.LENGTH_SHORT
+                                            if (isRu) "Иконка изменится. Если ярлык на главном экране исчез — верните его из списка приложений."
+                                            else "The icon will change. If the home-screen shortcut disappears, drag it back from the app drawer.",
+                                            Toast.LENGTH_LONG
                                         ).show()
                                     },
                                 horizontalAlignment = Alignment.CenterHorizontally

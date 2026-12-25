@@ -16,10 +16,13 @@ android {
 
   defaultConfig {
     applicationId = "com.ventaxiscorp.hexshard"
-    minSdk = 24
+    // Hardware-backed ECDH in Android Keystore (KeyProperties.PURPOSE_AGREE_KEY)
+    // exists only from API 31; on API 24-30 key generation throws and accounts
+    // were left keyless. java.util.Base64/java.time also require 26+.
+    minSdk = 31
     targetSdk = 36
-    versionCode = 39
-    versionName = "1.17.6"
+    versionCode = 40
+    versionName = "1.17.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

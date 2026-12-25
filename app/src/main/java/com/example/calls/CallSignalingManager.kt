@@ -350,11 +350,8 @@ object CallSignalingManager {
      */
     private fun parseBroadcast(json: JSONObject) {
         // SEC-001: drop frames for topics we never joined (topic confusion).
-        if (!CallSignaling.broadcastFromJoinedTopic(
-                json.optString("topic"),
-                _joinedTopics.value
-            )
-        ) return
+        val topic = json.optString("topic")
+        if (!CallSignaling.broadcastFromJoinedTopic(topic, _joinedTopics.value)) return
         val payload = json.optJSONObject("payload") ?: return
         val data = payload.optJSONObject("data")
         val layer = listOfNotNull(payload, data)
@@ -364,6 +361,13 @@ object CallSignalingManager {
         val fromUid = body.optString("fromUid")
         // Self-echo protection (broadcast.self is false, but never trust the wire)
         if (fromUid.isBlank() || fromUid == myUid) return
+        // Caller-ID guard: the 1:1 topic fixes who the other participant is, so a
+        // member must not be able to forge fromUid of a different contact.
+        val topicPeer = CallSignaling.peerFromTopic(topic, myUid)
+        if (topicPeer == null || fromUid != topicPeer) {
+            Timber.w("Dropping call signal with mismatched fromUid for joined topic")
+            return
+        }
 
         val kind = body.optString("kind")
         val signal = CallSignal(

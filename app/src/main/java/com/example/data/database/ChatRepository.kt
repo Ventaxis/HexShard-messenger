@@ -167,12 +167,14 @@ open class ChatRepository(
     )
 
     suspend fun uploadVoiceMessage(file: File, chatId: Int, idempotencyKey: String = "", recipientId: String): String? {
-        val conversationId = computeConversationId(getCurrentUserId(), recipientId)
+        val conversationId = getChatById(chatId)?.conversationId?.takeIf { it.isNotBlank() }
+            ?: computeConversationId(getCurrentUserId(), recipientId)
         return attachmentRepository.uploadVoiceFile(file, conversationId, idempotencyKey, recipientId)
     }
 
     suspend fun uploadVoiceMessageBytes(data: ByteArray, chatId: Int, idempotencyKey: String = "", recipientId: String): String? {
-        val conversationId = computeConversationId(getCurrentUserId(), recipientId)
+        val conversationId = getChatById(chatId)?.conversationId?.takeIf { it.isNotBlank() }
+            ?: computeConversationId(getCurrentUserId(), recipientId)
         val ctx = context ?: return null
         val temp = File.createTempFile("fwd_voice_", ".ogg", ctx.cacheDir)
         try {
@@ -219,8 +221,14 @@ open class ChatRepository(
 
     suspend fun downloadVoiceMessage(url: String, partnerId: String, idempotencyKey: String = ""): ByteArray? {
         if (url.startsWith("file://")) {
+            // Peer-supplied audioUrl comes from the encrypted payload: never read an
+            // arbitrary sandbox path. Only this app's own cache voice recordings.
+            val ctx = context ?: return null
             return try {
-                File(java.net.URI(url)).readBytes()
+                val candidate = File(java.net.URI(url)).canonicalFile
+                val cacheRoot = ctx.cacheDir.canonicalFile
+                val allowedName = candidate.name.startsWith("voice_msg_") || candidate.name.startsWith("fwd_voice_")
+                if (candidate.parentFile == cacheRoot && allowedName) candidate.readBytes() else null
             } catch (e: Exception) {
                 null
             }
@@ -245,6 +253,11 @@ open class ChatRepository(
             // and only triggers a catch-up pass.
             if (!syncManager.isRealtimeStarted()) {
                 syncManager.startRealtimeSync()
+            } else {
+                // Re-entry on resume / push wakeup must still catch up: the socket
+                // may have silently died in Doze while the process stayed alive.
+                syncManager.triggerCatchUpSync()
+                syncManager.triggerOutboxFlush()
             }
         } else {
             syncManager.stopRealtimeSync()
@@ -356,7 +369,10 @@ open class ChatRepository(
 
     suspend fun logout(context: Context) {
         stopRealtimeSync()
-        // Revoke server-side first; local sign-out is unconditional even if offline.
+        // Detach this device's push token from the account while the session is
+        // still valid, then revoke server-side; local sign-out is unconditional
+        // even if offline.
+        com.example.push.PushManager.clearTokenOnLogout(context)
         com.example.network.supabase.SupabaseAuthService.revokeCurrentSession(context)
         userRepository.clearCache()
         com.example.network.supabase.SessionManager.clearSessionHard(context)

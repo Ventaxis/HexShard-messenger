@@ -117,10 +117,17 @@ class AttachmentRepository(
             } catch (e: Exception) {
                 Timber.w(e, "Error clearing attachment cache for account $accountId")
             }
-            // Also drop decrypted media temp files (MediaPayload writes decrypted_*).
+            // Also drop decrypted media temp files (MediaPayload writes decrypted_*
+            // into cacheDir/decrypted_media) and local voice recordings / forwarded
+            // voice temp files. Leftovers from older builds at the cache root are
+            // cleaned too.
             try {
+                File(context.cacheDir, "decrypted_media").deleteRecursively()
                 context.cacheDir.listFiles()?.forEach { f ->
-                    if (f.isFile && f.name.startsWith("decrypted_")) f.delete()
+                    if (f.isFile && (f.name.startsWith("decrypted_") ||
+                            f.name.startsWith("voice_msg_") || f.name.startsWith("fwd_voice_"))) {
+                        f.delete()
+                    }
                 }
             } catch (e: Exception) {
                 Timber.w(e, "Error clearing decrypted media cache")

@@ -32,6 +32,9 @@ object AppIconManager {
         AppTheme.RED -> "com.example.LauncherRed"
     }
 
+    /** Manifest default: only the Graphite alias ships enabled. */
+    private fun manifestDefaultEnabled(theme: AppTheme): Boolean = theme == AppTheme.GRAPHITE
+
     /** Drawable resource of the owner's original crystal image for [theme]. */
     fun iconRes(theme: AppTheme): Int = when (theme) {
         AppTheme.GRAPHITE -> R.drawable.ic_app_graphite
@@ -48,27 +51,64 @@ object AppIconManager {
         return theme
     }
 
+    /**
+     * Effective enabled state: COMPONENT_ENABLED_STATE_DEFAULT means "follow the
+     * manifest", which differs per alias (Graphite enabled, the other three
+     * disabled). Comparing raw settings against DEFAULT caused redundant
+     * setComponentEnabledSetting calls on every startup, which makes some OEM
+     * launchers drop/rebuild the home-screen shortcut.
+     */
+    private fun isEffectivelyEnabled(pm: PackageManager, cn: ComponentName, defaultEnabled: Boolean): Boolean =
+        when (pm.getComponentEnabledSetting(cn)) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+            else -> defaultEnabled
+        }
+
     fun apply(context: Context, theme: AppTheme) {
         val pm = context.packageManager
-        // Enable the chosen alias first, then disable the rest: the launcher must
-        // never observe a moment with zero enabled MAIN/LAUNCHER aliases.
-        val ordered = listOf(theme) + AppTheme.entries.filter { it != theme }
-        for (t in ordered) {
-            val cn = ComponentName(context.packageName, aliasName(t))
-            val newState = if (t == theme) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
+        fun component(t: AppTheme) = ComponentName(context.packageName, aliasName(t))
+        fun enabled(t: AppTheme) = isEffectivelyEnabled(pm, component(t), manifestDefaultEnabled(t))
+
+        // 1. Enable the chosen alias first and VERIFY it is active before touching
+        // any other alias. If enabling fails (OEM policy / PackageManager error),
+        // return without disabling the current icon: a device that ended up with
+        // zero enabled LAUNCHER aliases would lose the app icon completely.
+        if (!enabled(theme)) {
             try {
-                if (pm.getComponentEnabledSetting(cn) != newState) {
-                    pm.setComponentEnabledSetting(cn, newState, PackageManager.DONT_KILL_APP)
-                }
+                pm.setComponentEnabledSetting(
+                    component(theme),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
             } catch (e: Exception) {
-                // Some OEM launchers block component toggles; keep the saved choice anyway.
-                timber.log.Timber.w(e, "Launcher icon alias toggle failed: $cn")
+                timber.log.Timber.w(e, "Cannot enable launcher alias ${component(theme)}; keeping current icon")
+                return
+            }
+            if (!enabled(theme)) {
+                timber.log.Timber.w("Launcher alias ${component(theme)} stayed disabled after toggle; keeping current icon")
+                return
             }
         }
+
+        // 2. Disable every other alias that is still effectively enabled. Skip
+        // aliases already disabled (including manifest defaults) to avoid
+        // needless PACKAGE_CHANGED broadcasts on every launch.
+        for (t in AppTheme.entries) {
+            if (t == theme || !enabled(t)) continue
+            try {
+                pm.setComponentEnabledSetting(
+                    component(t),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Cannot disable launcher alias ${component(t)}")
+            }
+        }
+
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, theme.id)

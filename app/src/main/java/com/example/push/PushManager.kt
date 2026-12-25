@@ -98,6 +98,37 @@ object PushManager {
         }
     }
 
+    /**
+     * Detach this device's FCM token from the account that is signing out, so
+     * content-free pings for the old account stop arriving on a device where a
+     * different account may now be logged in. Best effort: call before revoking
+     * the session token.
+     */
+    suspend fun clearTokenOnLogout(context: Context) {
+        val prefs = SecurePrefsManager.getPrefs(context)
+        prefs.edit().remove("fcm_token_pending").apply()
+        val uid = SecurePrefsManager.getUserId(context)
+        val accessToken = SecurePrefsManager.getSupabaseAccessToken(context)
+        val anonKey = SupabaseConfig.getAnonKey(context)
+        val baseUrl = SupabaseConfig.getBaseUrl()
+        if (uid.isBlank() || accessToken.isBlank() || anonKey.isBlank() || baseUrl.isBlank()) return
+        val body = JSONObject().put("fcm_token", "").toString().toRequestBody("application/json".toMediaTypeOrNull())
+        val request = Request.Builder()
+            .url("$baseUrl/rest/v1/devices?account_id=eq.$uid")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Prefer", "return=minimal")
+            .patch(body)
+            .build()
+        try {
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) Timber.w("Push token detach: HTTP ${resp.code}")
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Push token detach failed")
+        }
+    }
+
     /** Fire-and-forget content-free ping to the recipient via send-push. */
     fun sendPing(context: Context, recipientUid: String, kind: String, fromName: String) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -168,6 +199,16 @@ class HexShardMessagingService : FirebaseMessagingService() {
         val kind = data["kind"] ?: "message"
         val fromName = data["fromName"].orEmpty().ifBlank { "HexShard" }
         val context = applicationContext
+        // A push addressed to a previous account on this device must not ring or
+        // show contact names after an account switch.
+        val targetUid = data["recipient"].orEmpty()
+        val currentUid = SecurePrefsManager.getUserId(context)
+        if (targetUid.isNotBlank() && currentUid.isNotBlank() && targetUid != currentUid) return
+        // Wake the sync pass: a data-only ping should pull the waiting message even
+        // if the process was alive with a dead WebSocket.
+        try {
+            (application as? com.example.HexShardApplication)?.chatRepository?.refreshAccount()
+        } catch (_: Exception) { /* best-effort */ }
         // Respect both the in-app toggle and the Android 13+ runtime permission.
         if (!SecurePrefsManager.isNotificationsEnabled(context)) return
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return

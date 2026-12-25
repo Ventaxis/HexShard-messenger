@@ -44,11 +44,13 @@ class SyncManager(
 
     fun isRealtimeStarted(): Boolean = realtimeStarted
 
-    // Identity-key self-heal runs once per SyncManager session: it covers
-    // accounts registered with blank published keys (Keystore glitch during
-    // signUp) that would otherwise strand every peer send in WAITING_FOR_PEER_KEY.
+    // Identity-key self-heal covers accounts registered with blank published keys
+    // (Keystore glitch during signUp) that would otherwise strand every peer send
+    // in WAITING_FOR_PEER_KEY. It is retried until the server holds both keys —
+    // a failed attempt (network blip, empty profile read) must not disable the
+    // heal for the whole process lifetime.
     @Volatile
-    private var keyHealAttempted = false
+    private var keyHealDone = false
 
     // Server-derived ids are interpolated into PostgREST filter URLs; anything outside
     // this shape must never reach the query string (filter-injection guard).
@@ -81,13 +83,14 @@ class SyncManager(
             }
             // 1b. Publish identity keys if the served profile row is still blank
             // (keyless accounts make every peer's sends wait for a key forever).
-            if (!keyHealAttempted) {
-                keyHealAttempted = true
-                try {
+            if (!keyHealDone) {
+                val healed = try {
                     cryptoRepository.userRepository.ensureMyKeysPublished(currentUserId)
                 } catch (e: Exception) {
                     Timber.w("Identity key heal deferred: ${e.message}")
+                    false
                 }
+                if (healed) keyHealDone = true
             }
             // 2. Perform initial catch-up sync once upon startup
             performCatchUpSync(currentUserId)
@@ -136,6 +139,15 @@ class SyncManager(
                     flushOutbox(currentUserId)
                 } catch (e: Throwable) {
                     Timber.d("Outbox retry check error: ${e.message}")
+                }
+                if (!keyHealDone) {
+                    try {
+                        if (cryptoRepository.userRepository.ensureMyKeysPublished(currentUserId)) {
+                            keyHealDone = true
+                        }
+                    } catch (e: Exception) {
+                        Timber.d("Identity key heal retry deferred: ${e.message}")
+                    }
                 }
             }
         }
@@ -190,6 +202,7 @@ class SyncManager(
 
     fun stopRealtimeSync() {
         realtimeStarted = false
+        keyHealDone = false
         realtimeManager?.disconnect()
         realtimeManager = null
         syncJobInstance?.cancel()
@@ -419,11 +432,13 @@ class SyncManager(
             ?: (if (record.idempotencyKey.isNotBlank()) chatDao.getMessageByIdempotencyKey(record.idempotencyKey, currentUserId) else null)
 
         if (existingMsg != null) {
+            val statusProgresses = (record.serverStatus == "read" && existingMsg.status != "read") ||
+                (record.serverStatus == "delivered" && existingMsg.status != "read" && existingMsg.status != "delivered")
             if ((existingMsg.serverMessageId.isBlank() && record.docId.isNotBlank()) ||
                 (existingMsg.serverSequence == 0L && record.sequence > 0L) ||
-                (existingMsg.status != "read" && record.serverStatus == "read")
+                statusProgresses
             ) {
-                chatDao.updateMessageServerInfoByIdempotencyKey(
+                chatDao.updateMessageServerInfoMonotonicByIdempotencyKey(
                     idempotencyKey = record.idempotencyKey,
                     serverId = record.docId,
                     sequence = record.sequence,
@@ -442,9 +457,12 @@ class SyncManager(
             }
         }
 
-        // Phase 2: decryption + signature verification (null = transient MISSING_KEY,
-        // do not advance the cursor so the next sync pass can retry)
-        val content = resolveMessageContent(record, currentUserId, ctx) ?: return@withContext false
+        // Phase 2: decryption + signature verification. A MISSING_KEY result is
+        // persisted as a healable integrity_error placeholder so the sync cursor
+        // advances past it (a permanently keyless peer must not stall catch-up for
+        // every other conversation); healFailedMessages re-fetches and re-decrypts
+        // it once the sender publishes a key.
+        val content = resolveMessageContent(record, currentUserId, ctx)
 
         val messageStatus = com.example.crypto.CryptoTrustPolicy.messageStatusFor(content.trustStatus, content.isMe)
 
@@ -574,7 +592,7 @@ class SyncManager(
      * needs no crypto). Returns null for the transient MISSING_KEY case — the caller
      * must not persist a stub row and must report the record as unprocessed.
      */
-    private suspend fun resolveMessageContent(record: IncomingRecord, currentUserId: String, ctx: Context?): ResolvedContent? {
+    private suspend fun resolveMessageContent(record: IncomingRecord, currentUserId: String, ctx: Context?): ResolvedContent {
         var isMe = record.sender == currentUserId
         var resolvedSender = record.sender
         var resolvedText = record.payloadString
@@ -632,17 +650,16 @@ class SyncManager(
                 signatureUserId = if (record.isOutboundFromAnotherDevice) currentUserId else null
             )
 
-            isDecryptionError = decryptedResult.trustStatus == DecryptionTrustStatus.CORRUPT_PAYLOAD ||
-                                decryptedResult.trustStatus == DecryptionTrustStatus.DECRYPTION_FAILED
+            // Missing sender key, corrupt payload, failed decryption and withheld
+            // signatures are all non-content outcomes: never mark delivered and never
+            // show them as plaintext previews. MISSING_KEY rows are healable later
+            // (healFailedMessages re-fetches them by server id once the key exists).
+            isDecryptionError = decryptedResult.trustStatus != DecryptionTrustStatus.VERIFIED &&
+                decryptedResult.trustStatus != DecryptionTrustStatus.KEY_ROTATED &&
+                decryptedResult.trustStatus != DecryptionTrustStatus.UNVERIFIED_LEGACY
             resolvedText = decryptedResult.plainText
             signatureValid = decryptedResult.isSignatureValid
             trustStatus = decryptedResult.trustStatus
-
-            // MISSING_KEY is transient (peer key not cached, network blip): do NOT persist
-            // a stub row — the next sync pass will re-fetch the key and decrypt properly.
-            if (decryptedResult.trustStatus == DecryptionTrustStatus.MISSING_KEY) {
-                return null
-            }
 
             // TOFU: the served key differs from the pinned one. Verification above used
             // the pinned key; warn the user once per peer so a server-side substitution
@@ -782,7 +799,7 @@ class SyncManager(
                 chatDao.updateMessageText(existing.id, content.resolvedText, existing.timestamp, currentUserId)
                 chatDao.updateMessageStatus(existing.id, messageStatus, currentUserId)
                 chatDao.updateMessageSignatureValid(existing.id, content.signatureValid, currentUserId)
-                conversationRepository.updateChatPreview(existing.chatId, TextSanitizer.stripMarkdown(content.resolvedText), record.timeStr, System.currentTimeMillis())
+                conversationRepository.updateChatPreview(existing.chatId, buildLocalizedPreview(content), record.timeStr, System.currentTimeMillis())
             }
             return true
         }
@@ -821,16 +838,7 @@ class SyncManager(
         return if (rowId > 0) {
             // Previews are plain localized words: emoji in persisted strings render
             // as tofu boxes under the app's SansSerif typography on some devices.
-            val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
-            val previewText = when (content.resolvedType) {
-                "voice" -> if (isRu) "Голосовое сообщение" else "Voice message"
-                "image" -> if (isRu) "Фото" else "Photo"
-                "video" -> if (isRu) "Видео" else "Video"
-                "location" -> if (isRu) "Геолокация" else "Location"
-                else -> if (content.isDecryptionError) {
-                    if (isRu) "Повреждённое сообщение" else "Corrupted message"
-                } else TextSanitizer.stripMarkdown(content.resolvedText)
-            }
+            val previewText = buildLocalizedPreview(content)
             chatDao.updateChatPreview(resolvedChatId, previewText, record.timeStr, System.currentTimeMillis(), currentUserId)
             if (token.isNotBlank() && !content.isMe && !content.isDecryptionError && content.signatureValid && !record.isAiConversation) {
                 markDeliveredOnRemote(record.docId, baseUrl, anonKey, token)
@@ -839,6 +847,21 @@ class SyncManager(
         } else {
             // Deduplicated insert (row already present): still a successful process
             true
+        }
+    }
+
+    /** Localized plain-word chat preview (never raw ciphertext/error markers). */
+    private fun buildLocalizedPreview(content: ResolvedContent): String {
+        val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
+        if (content.isDecryptionError) {
+            return if (isRu) "Повреждённое сообщение" else "Corrupted message"
+        }
+        return when (content.resolvedType) {
+            "voice" -> if (isRu) "Голосовое сообщение" else "Voice message"
+            "image" -> if (isRu) "Фото" else "Photo"
+            "video" -> if (isRu) "Видео" else "Video"
+            "location" -> if (isRu) "Геолокация" else "Location"
+            else -> TextSanitizer.stripMarkdown(content.resolvedText)
         }
     }
 
@@ -877,7 +900,7 @@ class SyncManager(
         val token = context?.let { SecurePrefsManager.getSupabaseAccessToken(it) }?.takeIf { it.isNotBlank() }
             ?: return@withContext
 
-        val url = "$baseUrl/rest/v1/messages?sender_id=eq.$currentUserId&select=id,status&order=id.desc&limit=30"
+        val url = "$baseUrl/rest/v1/messages?sender_id=eq.$currentUserId&select=id,status&order=created_at.desc&limit=30"
         val req = SupabaseHttp.request(url, token, anonKey)
             .get()
             .build()
@@ -911,13 +934,27 @@ class SyncManager(
 
         for (entry in waiting) {
             try {
-                // Chats from older builds may carry a username in recipientId —
-                // resolve the real peer uid off the deterministic conversation id.
-                val peerId = com.example.util.ConversationPeerResolver.resolvePeerUid(
-                    entry.conversationId, currentUserId, entry.recipientId
-                )
-                val pubKey = cryptoRepository.userRepository.getOrFetchUserPublicKey(peerId)
-                if (pubKey != null) {
+                // AI rows never belong in the generic outbox (their transcript has a
+                // dedicated RPC); drop stale ones instead of encrypting them as DMs.
+                val isAiEntry = entry.conversationId.startsWith("ai_") ||
+                    entry.recipientId == "ai_assistant" || entry.recipientId.startsWith("ai_")
+                if (isAiEntry) {
+                    chatDao.deleteOutboxByIdempotencyKey(entry.idempotencyKey, currentUserId)
+                    continue
+                }
+                // Saved Messages are encrypted with the device self-storage HMAC key
+                // and must NOT require a peer public key. Chats from older builds may
+                // carry a username in recipientId — resolve the real peer uid off the
+                // deterministic conversation id.
+                val isSelfEntry = entry.conversationId.startsWith("self_") ||
+                    entry.recipientId == "self" || entry.recipientId == currentUserId
+                val peerId = if (isSelfEntry) currentUserId else
+                    com.example.util.ConversationPeerResolver.resolvePeerUid(
+                        entry.conversationId, currentUserId, entry.recipientId
+                    )
+                val pubKey = if (isSelfEntry) null else
+                    cryptoRepository.userRepository.getTrustedUserPublicKey(peerId, forceRefresh = true)
+                if (isSelfEntry || pubKey != null) {
                     val localMsg = chatDao.getMessageByIdempotencyKey(entry.idempotencyKey, currentUserId)
                     if (localMsg != null) {
                         // Media rows must re-encrypt the SAME payload the immediate
@@ -931,17 +968,17 @@ class SyncManager(
                         if (com.example.util.MediaMessagePayload.hasEncodableContent(localMsg.text, localMsg.audioUrl)) {
                             val enc = cryptoRepository.encryptOutboundMessage(
                                 currentUserId = currentUserId,
-                                recipientId = peerId,
+                                recipientId = if (isSelfEntry) currentUserId else peerId,
                                 conversationId = entry.conversationId,
                                 idempotencyKey = entry.idempotencyKey,
                                 plainText = plainText,
-                                isSelfOrAi = false
+                                isSelfOrAi = isSelfEntry
                             )
                             chatDao.updateOutboxPayload(entry.id, enc.base64Payload, enc.base64Signature, currentUserId)
-                            chatDao.updateMessageStatus(localMsg.id, "sending", currentUserId)
-                            Timber.i("Resolved peer key for waiting outbox entry ${entry.idempotencyKey}")
+                            chatDao.updateMessageStatusIfNotSent(localMsg.id, "sending", currentUserId)
+                            Timber.i("Resolved outbound encryption for waiting entry ${entry.idempotencyKey.take(8)} (self=$isSelfEntry)")
                         } else {
-                            Timber.w("Waiting outbox entry ${entry.idempotencyKey} has no encodable content; skipping")
+                            Timber.w("Waiting outbox entry ${entry.idempotencyKey.take(8)} has no encodable content; skipping")
                         }
                     }
                 }
@@ -987,7 +1024,10 @@ class SyncManager(
                 continue
             }
 
-            chatDao.updateOutboxAttempt(entry.id, "sending", now, "", currentUserId)
+            // In-flight marker WITHOUT incrementing attempts: the outcome below is
+            // counted once (previously the same attempt incremented twice and hit the
+            // terminal "failed" state after only two real retries).
+            chatDao.markOutboxAttemptStarted(entry.id, "sending", now, "", currentUserId)
 
             val success = try {
                 when (entry.type) {

@@ -86,9 +86,10 @@ class CryptoRepository(
             E2ECryptoManager.deriveSelfStorageSecret(currentUserId)
         } else {
             // Follow the recipient's currently published key: after a reinstall or key
-            // rotation the stale local pin would encrypt to a key the peer no longer
-            // owns. Inbound trust is still gated by the KEY_ROTATED confirm banner.
-            val trusted = userRepository.getTrustedUserPublicKey(recipientId)
+            // rotation the stale local pin or cache entry would encrypt to a key the
+            // peer no longer owns. Force-fetch the fresh served key for outbound.
+            // Inbound trust is still gated by the KEY_ROTATED confirm banner.
+            val trusted = userRepository.getTrustedUserPublicKey(recipientId, forceRefresh = true)
             if (trusted != null && trusted.keyChanged) {
                 Timber.w("Recipient $recipientId rotated identity key; encrypting to the served key")
             }
@@ -162,6 +163,43 @@ class CryptoRepository(
         envelopeRecipientId: String = recipientId,
         signatureUserId: String? = null
     ): DecryptedResult {
+        val first = decryptInboundMessageAttempt(
+            senderId, recipientId, conversationId, idempotencyKey, base64Payload, base64Signature,
+            envelopeSenderId, envelopeRecipientId, signatureUserId, forceRefresh = false
+        )
+        // A cached peer key may be stale right after the peer reinstalled/rotated
+        // keys (5-minute cache). On integrity/decrypt failure drop the caches and
+        // retry once with a freshly fetched key before branding the message corrupt.
+        if (first.trustStatus == DecryptionTrustStatus.CORRUPT_PAYLOAD ||
+            first.trustStatus == DecryptionTrustStatus.DECRYPTION_FAILED ||
+            first.trustStatus == DecryptionTrustStatus.INVALID_SIGNATURE
+        ) {
+            userRepository.clearKeyCaches()
+            val retry = decryptInboundMessageAttempt(
+                senderId, recipientId, conversationId, idempotencyKey, base64Payload, base64Signature,
+                envelopeSenderId, envelopeRecipientId, signatureUserId, forceRefresh = true
+            )
+            if (retry.trustStatus == DecryptionTrustStatus.VERIFIED ||
+                retry.trustStatus == DecryptionTrustStatus.KEY_ROTATED
+            ) {
+                return retry
+            }
+        }
+        return first
+    }
+
+    private suspend fun decryptInboundMessageAttempt(
+        senderId: String,
+        recipientId: String,
+        conversationId: String,
+        idempotencyKey: String,
+        base64Payload: String,
+        base64Signature: String?,
+        envelopeSenderId: String,
+        envelopeRecipientId: String,
+        signatureUserId: String?,
+        forceRefresh: Boolean
+    ): DecryptedResult {
         E2ECryptoManager.generateKeyPairIfNeeded(recipientId)
 
         val isSelf = senderId == recipientId || senderId == "self" || senderId == "me"
@@ -189,7 +227,7 @@ class CryptoRepository(
         if (isSelf) {
             sharedSecret = E2ECryptoManager.deriveSelfStorageSecret(recipientId)
         } else {
-            val trusted = userRepository.getTrustedUserPublicKey(senderId)
+            val trusted = userRepository.getTrustedUserPublicKey(senderId, forceRefresh)
             if (trusted == null) {
                 return DecryptedResult(
                     plainText = "[Waiting for sender public key...]",
@@ -264,7 +302,7 @@ class CryptoRepository(
                         Timber.w("Own signing key unavailable for outbound sync verification")
                     }
                 } else {
-                    val trustedSign = userRepository.getTrustedUserSigningKey(signerId)
+                    val trustedSign = userRepository.getTrustedUserSigningKey(signerId, forceRefresh)
                     val senderSigningKey = trustedSign?.pinnedKey ?: trustedSign?.key
                     if (trustedSign?.keyChanged == true) senderKeyChanged = true
                     if (senderSigningKey != null) {

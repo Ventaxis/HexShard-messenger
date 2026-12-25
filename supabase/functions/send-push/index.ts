@@ -155,7 +155,9 @@ Deno.serve(async (req) => {
   const payload = {
     message: {
       token,
-      data: { kind, fromUid: uid, fromName },
+      // `recipient` lets the client drop pings addressed to a previous account
+      // after an account switch; it is an opaque UUID, never message content.
+      data: { kind, fromUid: uid, fromName, recipient },
       android: { priority: kind === "call" ? "high" : "normal" },
     },
   };

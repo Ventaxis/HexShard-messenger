@@ -57,64 +57,96 @@ object E2ECryptoManager {
         return if (clean != null) "${SELF_STORAGE_HMAC_ALIAS}_$clean" else SELF_STORAGE_HMAC_ALIAS
     }
 
+    private fun ensureEcdhKeyPairLocked(accountId: String?) {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val ecdhAlias = getKeyAlias(accountId)
+        if (!keyStore.containsAlias(ecdhAlias)) {
+            val keyPairGenerator = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_EC,
+                ANDROID_KEYSTORE
+            )
+            val parameterSpec = KeyGenParameterSpec.Builder(
+                ecdhAlias,
+                KeyProperties.PURPOSE_AGREE_KEY
+            )
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+                .build()
+
+            keyPairGenerator.initialize(parameterSpec)
+            keyPairGenerator.generateKeyPair()
+        }
+    }
+
+    private fun ensureSigningKeyPairLocked(accountId: String?) {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val signAlias = getSigningKeyAlias(accountId)
+        if (!keyStore.containsAlias(signAlias)) {
+            val signGen = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_EC,
+                ANDROID_KEYSTORE
+            )
+            val signSpec = KeyGenParameterSpec.Builder(
+                signAlias,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+            )
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+                .build()
+
+            signGen.initialize(signSpec)
+            signGen.generateKeyPair()
+        }
+    }
+
+    private fun ensureSelfHmacKeyLocked(accountId: String?) {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val hmacAlias = getSelfHmacAlias(accountId)
+        if (!keyStore.containsAlias(hmacAlias)) {
+            val keyGen = javax.crypto.KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                ANDROID_KEYSTORE
+            )
+            // Android Keystore rejects HMAC keys without an explicit digest on
+            // newer Android/OEM builds ("At least one digest algorithm must be
+            // specified"). Missing setDigests() made this throw AFTER the ECDH and
+            // signing keys were created — and because the key getters re-ran this
+            // whole method, new accounts ended up with blank published keys.
+            val hmacSpec = KeyGenParameterSpec.Builder(
+                hmacAlias,
+                KeyProperties.PURPOSE_SIGN
+            )
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+                .build()
+
+            keyGen.init(hmacSpec)
+            keyGen.generateKey()
+        }
+    }
+
+    /**
+     * Generates all three identity keys if missing. Each key type is independent:
+     * a failure in one Keystore algorithm must not prevent the ECDH/ECDSA identity
+     * keys from being generated and published (the getters below ensure only the
+     * specific key they need and throw if that key is unavailable).
+     */
     fun generateKeyPairIfNeeded(accountId: String? = null) {
         synchronized(this) {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val ecdhAlias = getKeyAlias(accountId)
-            val signAlias = getSigningKeyAlias(accountId)
-            val hmacAlias = getSelfHmacAlias(accountId)
-            
-            // 1. ECDH Key Agreement Keypair (P-256)
-            if (!keyStore.containsAlias(ecdhAlias)) {
-                val keyPairGenerator = KeyPairGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_EC,
-                    ANDROID_KEYSTORE
-                )
-                val parameterSpec = KeyGenParameterSpec.Builder(
-                    ecdhAlias,
-                    KeyProperties.PURPOSE_AGREE_KEY
-                )
-                    .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setUserAuthenticationRequired(false)
-                    .build()
-    
-                keyPairGenerator.initialize(parameterSpec)
-                keyPairGenerator.generateKeyPair()
+            try {
+                ensureEcdhKeyPairLocked(accountId)
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "ECDH identity key generation failed")
             }
-
-            // 2. ECDSA Digital Signature Keypair (Sender authentication & anti-spoofing)
-            if (!keyStore.containsAlias(signAlias)) {
-                val signGen = KeyPairGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_EC,
-                    ANDROID_KEYSTORE
-                )
-                val signSpec = KeyGenParameterSpec.Builder(
-                    signAlias,
-                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                )
-                    .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setUserAuthenticationRequired(false)
-                    .build()
-
-                signGen.initialize(signSpec)
-                signGen.generateKeyPair()
+            try {
+                ensureSigningKeyPairLocked(accountId)
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Signing key generation failed")
             }
-
-            // 3. Hardware-backed HMAC key for deterministic self-storage KDF
-            if (!keyStore.containsAlias(hmacAlias)) {
-                val keyGen = javax.crypto.KeyGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
-                    ANDROID_KEYSTORE
-                )
-                val hmacSpec = KeyGenParameterSpec.Builder(
-                    hmacAlias,
-                    KeyProperties.PURPOSE_SIGN
-                )
-                    .setUserAuthenticationRequired(false)
-                    .build()
-
-                keyGen.init(hmacSpec)
-                keyGen.generateKey()
+            try {
+                ensureSelfHmacKeyLocked(accountId)
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Self-storage HMAC key generation failed")
             }
         }
     }
@@ -167,7 +199,7 @@ object E2ECryptoManager {
         if (clean.isNotBlank() && restoredEcdhPublicKeys.containsKey(clean)) {
             return restoredEcdhPublicKeys[clean]!!
         }
-        generateKeyPairIfNeeded(accountId)
+        synchronized(this) { ensureEcdhKeyPairLocked(accountId) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val alias = getKeyAlias(accountId)
         val cert = keyStore.getCertificate(alias)
@@ -181,7 +213,7 @@ object E2ECryptoManager {
         if (clean.isNotBlank() && restoredSigningPublicKeys.containsKey(clean)) {
             return restoredSigningPublicKeys[clean]!!
         }
-        generateKeyPairIfNeeded(accountId)
+        synchronized(this) { ensureSigningKeyPairLocked(accountId) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val alias = getSigningKeyAlias(accountId)
         val cert = keyStore.getCertificate(alias)
@@ -195,7 +227,7 @@ object E2ECryptoManager {
         if (clean.isNotBlank() && restoredEcdhPrivateKeys.containsKey(clean)) {
             return restoredEcdhPrivateKeys[clean]!!
         }
-        generateKeyPairIfNeeded(accountId)
+        synchronized(this) { ensureEcdhKeyPairLocked(accountId) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val alias = getKeyAlias(accountId)
         val key = keyStore.getKey(alias, null)
@@ -209,7 +241,7 @@ object E2ECryptoManager {
         if (clean.isNotBlank() && restoredSigningPrivateKeys.containsKey(clean)) {
             return restoredSigningPrivateKeys[clean]!!
         }
-        generateKeyPairIfNeeded(accountId)
+        synchronized(this) { ensureSigningKeyPairLocked(accountId) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val alias = getSigningKeyAlias(accountId)
         val key = keyStore.getKey(alias, null)
@@ -237,7 +269,7 @@ object E2ECryptoManager {
         if (clean.isNotBlank() && restoredSelfStorageSecrets.containsKey(clean)) {
             return restoredSelfStorageSecrets[clean]!!.copyOf()
         }
-        generateKeyPairIfNeeded(accountId)
+        synchronized(this) { ensureSelfHmacKeyLocked(accountId) }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val alias = getSelfHmacAlias(accountId)
         val key = keyStore.getKey(alias, null)

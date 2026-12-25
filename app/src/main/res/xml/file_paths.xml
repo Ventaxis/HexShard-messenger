@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="cache" path="." />
-    <files-path name="files" path="." />
+    <!-- Only the subdirectories actually shared through FileProvider:
+         downloaded update APKs (AppUpdateManager) and decrypted media temp
+         files opened in an external video player (ChatScreen). -->
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="decrypted_media" path="decrypted_media/" />
 </paths>

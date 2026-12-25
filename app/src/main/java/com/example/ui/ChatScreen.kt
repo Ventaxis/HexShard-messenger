@@ -1687,6 +1687,26 @@ fun ChatArea(
             }
         }
 
+        // Old history encrypted with a device key that no longer exists (e.g. before
+        // an app reinstall) cannot be decrypted; say so once instead of showing raw markers.
+        val hasUndecryptable = !isAiChat && messages.any { isUndecryptableMessage(it) }
+        if (hasUndecryptable) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(HexWarning.copy(alpha = 0.10f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isRussian) "Часть сообщений не удалось расшифровать: ключ отправителя или устройства изменился."
+                    else "Some messages could not be decrypted: the sender or device key changed.",
+                    color = HexWarning,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
         // Messages Feed
         Box(
             modifier = Modifier
@@ -2109,6 +2129,32 @@ fun ChatArea(
     }
 }
 
+private val UNDECRYPTABLE_MARKERS = listOf(
+    "[Corrupt payload:",
+    "[Decryption Error:",
+    "[Message integrity verification failed:",
+    "[⚠️ Security Alert:",
+    "[Waiting for sender public key"
+)
+
+/** True when a row is a persisted decryption-failure marker rather than plaintext. */
+internal fun isUndecryptableMessage(message: MessageEntity): Boolean =
+    message.status == "integrity_error" || message.status == "tampered" ||
+        UNDECRYPTABLE_MARKERS.any { message.text.startsWith(it) }
+
+/** Human explanation shown instead of raw ciphertext/error markers. */
+internal fun undecryptableMessageText(message: MessageEntity, isRussian: Boolean): String = when {
+    message.text.startsWith("[⚠️ Security Alert:") ->
+        if (isRussian) "Подпись сообщения недействительна — содержимое скрыто."
+        else "Message signature is invalid — content withheld."
+    message.text.startsWith("[Waiting for sender public key") ->
+        if (isRussian) "Ожидаем ключ шифрования отправителя…"
+        else "Waiting for the sender's encryption key…"
+    else ->
+        if (isRussian) "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения)."
+        else "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled)."
+}
+
 @Composable
 fun MessageBubble(
     message: MessageEntity,
@@ -2132,6 +2178,7 @@ fun MessageBubble(
     val haptic = LocalHapticFeedback.current
     val strings = LocalStrings.current
     val context = LocalContext.current
+    val undecryptable = isUndecryptableMessage(message)
 
     val bubbleColor = if (message.isMe) {
         if (isDark) DarkBubbleMe else LightBubbleMe
@@ -2318,6 +2365,7 @@ fun MessageBubble(
                                     message.idempotencyKey.startsWith("init_saved_msg_") -> strings.welcomeSavedMessages
                                     message.idempotencyKey.startsWith("init_ai_welcome_hexagon_") -> strings.welcomeAiHexagon
                                     message.idempotencyKey.startsWith("init_ai_welcome_ventaxis_") -> strings.welcomeAiVentaxis
+                                    undecryptable -> undecryptableMessageText(message, strings == RussianStrings)
                                     else -> rawText
                                 }
                                 if (searchQuery.isNotBlank() && displayText.contains(searchQuery, ignoreCase = true)) {
@@ -2353,39 +2401,43 @@ fun MessageBubble(
                     onDismissRequest = { expanded = false },
                     modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(strings.reply) },
-                        onClick = {
-                            expanded = false
-                            onReply(message)
-                        },
-                        leadingIcon = { Icon(Icons.Default.Reply, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(strings.copy) },
-                        onClick = {
-                            expanded = false
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("HexShard message", message.text)
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, strings.copy, Toast.LENGTH_SHORT).show()
-                            onCopy(message)
-                        },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(strings.forward) },
-                        onClick = {
-                            expanded = false
-                            onForward(message)
-                        },
-                        leadingIcon = { Icon(Icons.Default.ArrowForward, null) }
-                    )
+                    // Reply/copy/forward/edit on an undecryptable marker would copy or
+                    // re-encrypt the placeholder text; only deletion makes sense there.
+                    if (!undecryptable) {
+                        DropdownMenuItem(
+                            text = { Text(strings.reply) },
+                            onClick = {
+                                expanded = false
+                                onReply(message)
+                            },
+                            leadingIcon = { Icon(Icons.Default.Reply, null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(strings.copy) },
+                            onClick = {
+                                expanded = false
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = ClipData.newPlainText("HexShard message", message.text)
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(context, strings.copy, Toast.LENGTH_SHORT).show()
+                                onCopy(message)
+                            },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(strings.forward) },
+                            onClick = {
+                                expanded = false
+                                onForward(message)
+                            },
+                            leadingIcon = { Icon(Icons.Default.ArrowForward, null) }
+                        )
+                    }
                     if (message.isMe) {
                         // Editing only applies to the text part: voice/location/media
                         // payloads would lose their structured rendering after an edit.
                         val canEditMessage = message.type == "text"
-                        if (canEditMessage) {
+                        if (canEditMessage && !undecryptable) {
                             DropdownMenuItem(
                                 text = { Text(strings.edit) },
                                 onClick = {
@@ -3488,7 +3540,9 @@ fun MediaPayload(
                 val bytes = onDownloadMedia(url)
                 if (bytes == null) null else {
                     val ext = if (type == "image") ".jpg" else ".mp4"
-                    val file = java.io.File.createTempFile("decrypted_", ext, context.cacheDir)
+                    // Dedicated subfolder so the FileProvider path can stay narrow.
+                    val mediaDir = java.io.File(context.cacheDir, "decrypted_media").apply { mkdirs() }
+                    val file = java.io.File.createTempFile("decrypted_", ext, mediaDir)
                     tempFile = file
                     file.writeBytes(bytes)
                     // Owner report 2026-11-14: vertical photos were cropped into a fixed

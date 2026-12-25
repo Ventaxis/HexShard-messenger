@@ -97,6 +97,25 @@ object CallSignaling {
     fun broadcastFromJoinedTopic(topic: String, joinedTopics: Set<String>): Boolean =
         topic.isNotBlank() && topic in joinedTopics
 
+    /**
+     * The single other participant encoded in a 1:1 call topic
+     * ("realtime:call_<lowerUid>_<higherUid>"). Returns null for topics that are
+     * not this account's own pair — callers must drop signals whose fromUid does
+     * not match this peer (caller-ID spoofing guard).
+     */
+    fun peerFromTopic(topic: String, myUid: String): String? {
+        if (myUid.isBlank()) return null
+        val clean = topic.removePrefix("realtime:")
+        if (!clean.startsWith("call_")) return null
+        val parts = clean.removePrefix("call_").split('_')
+        if (parts.size != 2) return null
+        return when {
+            parts[0] == myUid && parts[1] != myUid -> parts[1]
+            parts[1] == myUid && parts[0] != myUid -> parts[0]
+            else -> null
+        }
+    }
+
     /** Unpredictable call id — a timestamp would let third parties forge hangs. */
     fun newCallId(): String = java.util.UUID.randomUUID().toString()
 

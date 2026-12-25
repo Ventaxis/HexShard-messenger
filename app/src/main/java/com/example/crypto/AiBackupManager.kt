@@ -23,7 +23,7 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Requirements:
  * - Plaintext transcripts never leak to cloud or unencrypted files.
- * - Recovery key is derived strictly from a user-controlled passphrase via PBKDF2 (100,000 iterations).
+ * - Recovery key is derived strictly from a user-controlled passphrase via PBKDF2 (600,000 iterations; legacy 100k backups still importable).
  * - Authenticated AES-256-GCM encryption with 12-byte IV and 128-bit authentication tag.
  * - Passphrase protection: if the passphrase is lost, the backup cannot be decrypted.
  */
@@ -192,6 +192,12 @@ object AiBackupManager {
             }
 
             val root = JSONObject(String(plaintextBytes, StandardCharsets.UTF_8))
+            // A backup exported from one account must never be imported into another
+            // (the file lives in shared app storage and could survive an account switch).
+            val backupAccountId = root.optString("accountId")
+            if (backupAccountId.isNotBlank() && backupAccountId != accountId) {
+                return@withContext BackupResult(false, "This backup belongs to a different account")
+            }
             val msgArray = root.optJSONArray("messages") ?: JSONArray()
 
             // Resolve target AI chat by structured conversation type without magic numeric IDs

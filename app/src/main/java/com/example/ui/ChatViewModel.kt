@@ -278,6 +278,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Activity returned to foreground: re-arm realtime and catch up missed messages. */
+    fun onAppForeground() {
+        try {
+            repository.refreshAccount()
+        } catch (_: Exception) {
+            // Best-effort; realtime reconnect still runs on its own.
+        }
+    }
+
     fun ensureDefaultChats() {
         viewModelScope.launch {
             repository.populateInitialDataIfNeeded()
@@ -379,6 +388,13 @@ class ChatViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             timber.log.Timber.w(e, "Failed to load initial message page")
+            // A failed initial page read must not leave the chat permanently blank:
+            // fall back to the live full-history flow instead of waiting for reopen.
+            if (generation == windowGeneration && _selectedChatId.value == chatId) {
+                _windowAnchor.value = null
+                _windowEmpty.value = true
+                success = true
+            }
         } finally {
             // Generation guard: an A→B→A switch must not let the cancelled A load mark
             // the second A window ready with a stale/empty anchor.
@@ -667,7 +683,8 @@ class ChatViewModel @Inject constructor(
                     audioUrl = audioUrl,
                     duration = null,
                     recipientId = cryptoPeerUid(chat),
-                    idempotencyKey = idempotencyKey
+                    idempotencyKey = idempotencyKey,
+                    personaId = if (isAiChat) _selectedAiModel.value.personaId else null
                 )
 
                 if (msgId != -1L) {
@@ -732,7 +749,8 @@ class ChatViewModel @Inject constructor(
                     audioUrl = audioUrl,
                     duration = duration,
                     recipientId = cryptoPeerUid(chat),
-                    idempotencyKey = idempotencyKey
+                    idempotencyKey = idempotencyKey,
+                    personaId = if (isAiChat) _selectedAiModel.value.personaId else null
                 )
 
                 if (msgId != -1L) {
@@ -788,7 +806,8 @@ class ChatViewModel @Inject constructor(
                     audioUrl = null,
                     duration = null,
                     recipientId = cryptoPeerUid(chat),
-                    idempotencyKey = idempotencyKey
+                    idempotencyKey = idempotencyKey,
+                    personaId = if (isAiChat) _selectedAiModel.value.personaId else null
                 )
                 if (msgId != -1L && (isSelfChat || isAiChat)) {
                     repository.updateMessageStatus(msgId.toInt(), "delivered")

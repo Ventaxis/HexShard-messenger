@@ -538,9 +538,7 @@ class ConversationRepository(
                                             else -> "User"
                                         }
                                         val rawAva = mObj.optString("avatar_url", "")
-                                        resolvedAva = if (rawAva.isNotBlank() && !rawAva.startsWith("http")) {
-                                            "$baseUrl/storage/v1/object/public/avatars/$rawAva"
-                                        } else rawAva
+                                        resolvedAva = UserRepository.safePublicStorageUrl(baseUrl, rawAva, "avatars").orEmpty()
                                         break
                                     }
                                 }
@@ -559,7 +557,12 @@ class ConversationRepository(
                                 // placeholder when there is nothing local to show.
                                 val encVer = lastMsgObj.optInt("encryption_version", 2)
                                 val rawText = lastMsgObj.optString("text", "")
-                                if (encVer == 0) rawText
+                                // encryption_version is caller-controlled on the server:
+                                // plaintext previews are trusted only for AI transcripts
+                                // and own Saved Messages, never for a peer DM/group.
+                                val plaintextTrusted = convType == "AI" || convType == "SAVED_MESSAGES" ||
+                                    convId.startsWith("ai_") || convId.startsWith("self_")
+                                if (encVer == 0 && plaintextTrusted) rawText
                                 else existing?.preview?.takeIf { it.isNotBlank() } ?: "Зашифрованное сообщение"
                             }
                             else -> existing?.preview.orEmpty()
@@ -637,9 +640,7 @@ class ConversationRepository(
                 val recipientId = obj.optString("recipient_id", peerId)
                 val resolvedName = obj.optString("recipient_display_name", title.ifBlank { "User" })
                 val rawAva = obj.optString("recipient_avatar_url", "")
-                val resolvedAva = if (rawAva.isNotBlank() && !rawAva.startsWith("http")) {
-                    "$baseUrl/storage/v1/object/public/avatars/$rawAva"
-                } else rawAva
+                val resolvedAva = UserRepository.safePublicStorageUrl(baseUrl, rawAva, "avatars").orEmpty()
 
                 val existing = chatDao.getChatByConversationId(convId, currentUserId)
                     ?: chatDao.getChatByRecipientId(recipientId, currentUserId)

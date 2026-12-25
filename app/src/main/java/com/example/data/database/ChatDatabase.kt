@@ -278,7 +278,11 @@ interface ChatDao {
     @Query("UPDATE messages SET status = CASE WHEN status IN ('read','delivered') THEN status ELSE :status END WHERE id = :messageId AND accountId = :accountId")
     suspend fun updateMessageStatusMonotonic(messageId: Int, status: String, accountId: String)
 
-    @Query("UPDATE messages SET status = :status WHERE serverMessageId = :serverId AND accountId = :accountId")
+    /** Like updateMessageStatus, but never downgrades an already-sent/delivered/read message. */
+    @Query("UPDATE messages SET status = CASE WHEN status IN ('sent','delivered','read') THEN status ELSE :status END WHERE id = :messageId AND accountId = :accountId")
+    suspend fun updateMessageStatusIfNotSent(messageId: Int, status: String, accountId: String)
+
+    @Query("UPDATE messages SET status = CASE WHEN status IN ('read','delivered') AND :status IN ('sent','sending','pending') THEN status ELSE :status END WHERE serverMessageId = :serverId AND accountId = :accountId")
     suspend fun updateMessageStatusByServerId(serverId: String, status: String, accountId: String)
 
     @Query("UPDATE messages SET status = :status WHERE idempotencyKey = :idempotencyKey AND accountId = :accountId")
@@ -375,6 +379,10 @@ interface ChatDao {
 
     @Query("UPDATE outbox SET status = :status, attempts = attempts + 1, lastAttemptAt = :timestamp, lastError = :error WHERE id = :id AND accountId = :accountId")
     suspend fun updateOutboxAttempt(id: Long, status: String, timestamp: Long, error: String, accountId: String)
+
+    /** Marks an attempt as in-flight without counting it; updateOutboxAttempt counts the outcome once. */
+    @Query("UPDATE outbox SET status = :status, lastAttemptAt = :timestamp, lastError = :error WHERE id = :id AND accountId = :accountId")
+    suspend fun markOutboxAttemptStarted(id: Long, status: String, timestamp: Long, error: String, accountId: String)
 
     @Query("UPDATE outbox SET status = 'pending', attempts = 0 WHERE id = :id AND accountId = :accountId")
     suspend fun retryOutboxEntry(id: Long, accountId: String)
