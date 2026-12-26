@@ -20,6 +20,134 @@ enum class AppLanguage(val code: String, val title: String, val nativeTitle: Str
     }
 }
 
+interface AppStringsExtras {
+    val userNotFound: String
+    val back: String
+    val clear: String
+    val toggleTheme: String
+    val more: String
+    val attachFile: String
+    val sendMessage: String
+    val recordVoice: String
+    val stopRecording: String
+    val play: String
+    val pause: String
+    val closeSearch: String
+    val messageUser: String
+    val audioCall: String
+    val chatWallpaper: String
+    val chooseImage: String
+    val resetWallpaper: String
+    val aiSettings: String
+    val peerKeyChanged: String
+    val accept: String
+    val messagesUndecryptableBanner: String
+    val loadEarlier: String
+    val aiErrorTitle: String
+    val dismissError: String
+    val cancelReply: String
+    val editingMessage: String
+    val cancelEdit: String
+    val messageSending: String
+    val messageSent: String
+    val messageDelivered: String
+    val messageRead: String
+    val messageQueued: String
+    val unverified: String
+    val attachmentDocument: String
+    val openInMaps: String
+    val jumpToLatestMessage: String
+    val fullScreenImage: String
+    val playVideo: String
+    val saveMedia: String
+    val tapToClose: String
+    val savedToGallery: String
+    val savedToAppFolder: String
+    val saveFailed: String
+    val noSearchResultsFor: String
+    val chatFallbackTitle: String
+    val savedMessagesInitials: String
+    val wallpaperSetFailed: String
+    val microphoneAccessDenied: String
+    val locationPermissionRequired: String
+    val micPermissionGrantedHoldAgain: String
+    val deleteMessageConfirm: String
+    val noOtherChatsAvailable: String
+    val acquiringGpsCoordinates: String
+    val locationCoordinatesFormat: String
+    val locationShortCoordinatesFormat: String
+    val locationPrivacyNotice: String
+    val locationAcquireFailed: String
+    val sendLocationAction: String
+    val messageSignatureInvalid: String
+    val waitingForSenderKey: String
+    val messageDecryptFailed: String
+}
+
+data class AppStringsExtrasData(
+    override val userNotFound: String,
+    override val back: String,
+    override val clear: String,
+    override val toggleTheme: String,
+    override val more: String,
+    override val attachFile: String,
+    override val sendMessage: String,
+    override val recordVoice: String,
+    override val stopRecording: String,
+    override val play: String,
+    override val pause: String,
+    override val closeSearch: String,
+    override val messageUser: String,
+    override val audioCall: String,
+    override val chatWallpaper: String,
+    override val chooseImage: String,
+    override val resetWallpaper: String,
+    override val aiSettings: String,
+    override val peerKeyChanged: String,
+    override val accept: String,
+    override val messagesUndecryptableBanner: String,
+    override val loadEarlier: String,
+    override val aiErrorTitle: String,
+    override val dismissError: String,
+    override val cancelReply: String,
+    override val editingMessage: String,
+    override val cancelEdit: String,
+    override val messageSending: String,
+    override val messageSent: String,
+    override val messageDelivered: String,
+    override val messageRead: String,
+    override val messageQueued: String,
+    override val unverified: String,
+    override val attachmentDocument: String,
+    override val openInMaps: String,
+    override val jumpToLatestMessage: String,
+    override val fullScreenImage: String,
+    override val playVideo: String,
+    override val saveMedia: String,
+    override val tapToClose: String,
+    override val savedToGallery: String,
+    override val savedToAppFolder: String,
+    override val saveFailed: String,
+    override val noSearchResultsFor: String,
+    override val chatFallbackTitle: String,
+    override val savedMessagesInitials: String,
+    override val wallpaperSetFailed: String,
+    override val microphoneAccessDenied: String,
+    override val locationPermissionRequired: String,
+    override val micPermissionGrantedHoldAgain: String,
+    override val deleteMessageConfirm: String,
+    override val noOtherChatsAvailable: String,
+    override val acquiringGpsCoordinates: String,
+    override val locationCoordinatesFormat: String,
+    override val locationShortCoordinatesFormat: String,
+    override val locationPrivacyNotice: String,
+    override val locationAcquireFailed: String,
+    override val sendLocationAction: String,
+    override val messageSignatureInvalid: String,
+    override val waitingForSenderKey: String,
+    override val messageDecryptFailed: String
+) : AppStringsExtras
+
 data class AppStrings(
     val appName: String,
     val savedMessages: String,
@@ -263,69 +391,10 @@ data class AppStrings(
     val searchChats: String,
     val searchUnifiedMessages: String,
     val noSearchResults: String,
-    val userNotFound: String,
-    // Chat screen
-    val back: String,
-    val clear: String,
-    val toggleTheme: String,
-    val more: String,
-    val attachFile: String,
-    val sendMessage: String,
-    val recordVoice: String,
-    val stopRecording: String,
-    val play: String,
-    val pause: String,
-    val closeSearch: String,
-    val messageUser: String,
-    val audioCall: String,
-    val chatWallpaper: String,
-    val chooseImage: String,
-    val resetWallpaper: String,
-    val aiSettings: String,
-    val peerKeyChanged: String,
-    val accept: String,
-    val messagesUndecryptableBanner: String,
-    val loadEarlier: String,
-    val aiErrorTitle: String,
-    val dismissError: String,
-    val cancelReply: String,
-    val editingMessage: String,
-    val cancelEdit: String,
-    val messageSending: String,
-    val messageSent: String,
-    val messageDelivered: String,
-    val messageRead: String,
-    val messageQueued: String,
-    val unverified: String,
-    val attachmentDocument: String,
-    val openInMaps: String,
-    val jumpToLatestMessage: String,
-    val fullScreenImage: String,
-    val playVideo: String,
-    val saveMedia: String,
-    val tapToClose: String,
-    val savedToGallery: String,
-    val savedToAppFolder: String,
-    val saveFailed: String,
-    val noSearchResultsFor: String,
-    val chatFallbackTitle: String,
-    val savedMessagesInitials: String,
-    val wallpaperSetFailed: String,
-    val microphoneAccessDenied: String,
-    val locationPermissionRequired: String,
-    val micPermissionGrantedHoldAgain: String,
-    val deleteMessageConfirm: String,
-    val noOtherChatsAvailable: String,
-    val acquiringGpsCoordinates: String,
-    val locationCoordinatesFormat: String,
-    val locationShortCoordinatesFormat: String,
-    val locationPrivacyNotice: String,
-    val locationAcquireFailed: String,
-    val sendLocationAction: String,
-    val messageSignatureInvalid: String,
-    val waitingForSenderKey: String,
-    val messageDecryptFailed: String
-)
+    // Chat screen,
+    private val extras: AppStringsExtras
+) : AppStringsExtras by extras
+
 
 val EnglishStrings = AppStrings(
     appName = "HexShard",
@@ -569,68 +638,70 @@ val EnglishStrings = AppStrings(
     searchChats = "Chats",
     searchUnifiedMessages = "Messages",
     noSearchResults = "No results found",
-    userNotFound = "User not found. Enter an existing @username or HexShard ID.",
-    // Chat screen
-    back = "Back",
-    clear = "Clear",
-    toggleTheme = "Toggle Theme",
-    more = "More",
-    attachFile = "Attach file",
-    sendMessage = "Send message",
-    recordVoice = "Record Voice Message",
-    stopRecording = "Stop recording",
-    play = "Play",
-    pause = "Pause",
-    closeSearch = "Close Search",
-    messageUser = "Message",
-    audioCall = "Audio call",
-    chatWallpaper = "Chat wallpaper",
-    chooseImage = "Choose image",
-    resetWallpaper = "Reset wallpaper",
-    aiSettings = "AI settings",
-    peerKeyChanged = "Peer key changed. Confirm it is them.",
-    accept = "Accept",
-    messagesUndecryptableBanner = "Some messages could not be decrypted: the sender or device key changed.",
-    loadEarlier = "Load earlier",
-    aiErrorTitle = "AI error",
-    dismissError = "Dismiss error",
-    cancelReply = "Cancel reply",
-    editingMessage = "Editing message",
-    cancelEdit = "Cancel edit",
-    messageSending = "Sending",
-    messageSent = "Sent",
-    messageDelivered = "Delivered",
-    messageRead = "Read",
-    messageQueued = "Queued",
-    unverified = "Unverified",
-    attachmentDocument = "Attachment document",
-    openInMaps = "Open in Maps",
-    jumpToLatestMessage = "Jump to latest message",
-    fullScreenImage = "Full screen image",
-    playVideo = "Play Video",
-    saveMedia = "Save media",
-    tapToClose = "Tap to close",
-    savedToGallery = "Saved to gallery",
-    savedToAppFolder = "Saved to app folder",
-    saveFailed = "Could not save",
-    noSearchResultsFor = "No results found for \"%s\"",
-    chatFallbackTitle = "Chat",
-    savedMessagesInitials = "SM",
-    wallpaperSetFailed = "Could not set wallpaper",
-    microphoneAccessDenied = "Microphone access denied",
-    locationPermissionRequired = "Location permission required to share coordinates",
-    micPermissionGrantedHoldAgain = "Permission granted — hold the record button again",
-    deleteMessageConfirm = "Delete this message?",
-    noOtherChatsAvailable = "No other chats available",
-    acquiringGpsCoordinates = "Acquiring GPS coordinates...",
-    locationCoordinatesFormat = "Coordinates: %1$.5f, %2$.5f\nAccuracy: ±%3$.0fm",
-    locationShortCoordinatesFormat = "%1$.5f, %2$.5f (±%3$.0fm)",
-    locationPrivacyNotice = "Location data will be end-to-end encrypted and visible only to participants of this chat.",
-    locationAcquireFailed = "Could not acquire current location. Please verify that GPS is turned on.",
-    sendLocationAction = "Send Location",
-    messageSignatureInvalid = "Message signature is invalid — content withheld.",
-    waitingForSenderKey = "Waiting for the sender's encryption key…",
-    messageDecryptFailed = "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled)."
+    // Chat screen,
+    extras = AppStringsExtrasData(
+        userNotFound = "User not found. Enter an existing @username or HexShard ID.",
+        back = "Back",
+        clear = "Clear",
+        toggleTheme = "Toggle Theme",
+        more = "More",
+        attachFile = "Attach file",
+        sendMessage = "Send message",
+        recordVoice = "Record Voice Message",
+        stopRecording = "Stop recording",
+        play = "Play",
+        pause = "Pause",
+        closeSearch = "Close Search",
+        messageUser = "Message",
+        audioCall = "Audio call",
+        chatWallpaper = "Chat wallpaper",
+        chooseImage = "Choose image",
+        resetWallpaper = "Reset wallpaper",
+        aiSettings = "AI settings",
+        peerKeyChanged = "Peer key changed. Confirm it is them.",
+        accept = "Accept",
+        messagesUndecryptableBanner = "Some messages could not be decrypted: the sender or device key changed.",
+        loadEarlier = "Load earlier",
+        aiErrorTitle = "AI error",
+        dismissError = "Dismiss error",
+        cancelReply = "Cancel reply",
+        editingMessage = "Editing message",
+        cancelEdit = "Cancel edit",
+        messageSending = "Sending",
+        messageSent = "Sent",
+        messageDelivered = "Delivered",
+        messageRead = "Read",
+        messageQueued = "Queued",
+        unverified = "Unverified",
+        attachmentDocument = "Attachment document",
+        openInMaps = "Open in Maps",
+        jumpToLatestMessage = "Jump to latest message",
+        fullScreenImage = "Full screen image",
+        playVideo = "Play Video",
+        saveMedia = "Save media",
+        tapToClose = "Tap to close",
+        savedToGallery = "Saved to gallery",
+        savedToAppFolder = "Saved to app folder",
+        saveFailed = "Could not save",
+        noSearchResultsFor = "No results found for \"%s\"",
+        chatFallbackTitle = "Chat",
+        savedMessagesInitials = "SM",
+        wallpaperSetFailed = "Could not set wallpaper",
+        microphoneAccessDenied = "Microphone access denied",
+        locationPermissionRequired = "Location permission required to share coordinates",
+        micPermissionGrantedHoldAgain = "Permission granted — hold the record button again",
+        deleteMessageConfirm = "Delete this message?",
+        noOtherChatsAvailable = "No other chats available",
+        acquiringGpsCoordinates = "Acquiring GPS coordinates...",
+        locationCoordinatesFormat = "Coordinates: %1$.5f, %2$.5f\nAccuracy: ±%3$.0fm",
+        locationShortCoordinatesFormat = "%1$.5f, %2$.5f (±%3$.0fm)",
+        locationPrivacyNotice = "Location data will be end-to-end encrypted and visible only to participants of this chat.",
+        locationAcquireFailed = "Could not acquire current location. Please verify that GPS is turned on.",
+        sendLocationAction = "Send Location",
+        messageSignatureInvalid = "Message signature is invalid — content withheld.",
+        waitingForSenderKey = "Waiting for the sender's encryption key…",
+        messageDecryptFailed = "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled)."
+    )
 )
 
 val RussianStrings = AppStrings(
@@ -875,68 +946,70 @@ val RussianStrings = AppStrings(
     searchChats = "Чаты",
     searchUnifiedMessages = "Сообщения",
     noSearchResults = "Ничего не найдено",
-    userNotFound = "Пользователь не найден. Введите существующий @username или HexShard ID.",
-    // Chat screen
-    back = "Назад",
-    clear = "Очистить",
-    toggleTheme = "Переключить тему",
-    more = "Ещё",
-    attachFile = "Прикрепить файл",
-    sendMessage = "Отправить сообщение",
-    recordVoice = "Записать голосовое сообщение",
-    stopRecording = "Остановить запись",
-    play = "Воспроизвести",
-    pause = "Пауза",
-    closeSearch = "Закрыть поиск",
-    messageUser = "Написать сообщение",
-    audioCall = "Аудиозвонок",
-    chatWallpaper = "Обои чата",
-    chooseImage = "Выбрать изображение",
-    resetWallpaper = "Сбросить обои",
-    aiSettings = "Настройки ИИ",
-    peerKeyChanged = "Ключ собеседника изменился. Подтвердите, если это он.",
-    accept = "Принять",
-    messagesUndecryptableBanner = "Часть сообщений не удалось расшифровать: ключ отправителя или устройства изменился.",
-    loadEarlier = "Загрузить ещё",
-    aiErrorTitle = "Ошибка ИИ",
-    dismissError = "Скрыть ошибку",
-    cancelReply = "Отменить ответ",
-    editingMessage = "Редактирование сообщения",
-    cancelEdit = "Отменить редактирование",
-    messageSending = "Отправляется",
-    messageSent = "Отправлено",
-    messageDelivered = "Доставлено",
-    messageRead = "Прочитано",
-    messageQueued = "В очереди",
-    unverified = "Не проверено",
-    attachmentDocument = "Документ вложения",
-    openInMaps = "Открыть на карте",
-    jumpToLatestMessage = "К последнему сообщению",
-    fullScreenImage = "Изображение на весь экран",
-    playVideo = "Воспроизвести видео",
-    saveMedia = "Сохранить медиа",
-    tapToClose = "Нажмите, чтобы закрыть",
-    savedToGallery = "Сохранено в галерею",
-    savedToAppFolder = "Сохранено в папку приложения",
-    saveFailed = "Не удалось сохранить",
-    noSearchResultsFor = "По запросу «%s» ничего не найдено",
-    chatFallbackTitle = "Чат",
-    savedMessagesInitials = "ИЗ",
-    wallpaperSetFailed = "Не удалось установить обои",
-    microphoneAccessDenied = "Нет доступа к микрофону",
-    locationPermissionRequired = "Для отправки геопозиции нужно разрешение на геолокацию",
-    micPermissionGrantedHoldAgain = "Разрешение получено — удерживайте кнопку записи ещё раз",
-    deleteMessageConfirm = "Удалить это сообщение?",
-    noOtherChatsAvailable = "Нет других доступных чатов",
-    acquiringGpsCoordinates = "Определение точных GPS координат...",
-    locationCoordinatesFormat = "Координаты: %1$.5f, %2$.5f\nТочность: ±%3$.0fм",
-    locationShortCoordinatesFormat = "%1$.5f, %2$.5f (±%3$.0fм)",
-    locationPrivacyNotice = "Геопозиция будет зашифрована сквозным шифрованием (E2E) и отправлена только участникам этого чата.",
-    locationAcquireFailed = "Не удалось получить текущую геопозицию. Убедитесь, что GPS включен на устройстве.",
-    sendLocationAction = "Отправить геопозицию",
-    messageSignatureInvalid = "Подпись сообщения недействительна — содержимое скрыто.",
-    waitingForSenderKey = "Ожидаем ключ шифрования отправителя…",
-    messageDecryptFailed = "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения)."
+    // Chat screen,
+    extras = AppStringsExtrasData(
+        userNotFound = "Пользователь не найден. Введите существующий @username или HexShard ID.",
+        back = "Назад",
+        clear = "Очистить",
+        toggleTheme = "Переключить тему",
+        more = "Ещё",
+        attachFile = "Прикрепить файл",
+        sendMessage = "Отправить сообщение",
+        recordVoice = "Записать голосовое сообщение",
+        stopRecording = "Остановить запись",
+        play = "Воспроизвести",
+        pause = "Пауза",
+        closeSearch = "Закрыть поиск",
+        messageUser = "Написать сообщение",
+        audioCall = "Аудиозвонок",
+        chatWallpaper = "Обои чата",
+        chooseImage = "Выбрать изображение",
+        resetWallpaper = "Сбросить обои",
+        aiSettings = "Настройки ИИ",
+        peerKeyChanged = "Ключ собеседника изменился. Подтвердите, если это он.",
+        accept = "Принять",
+        messagesUndecryptableBanner = "Часть сообщений не удалось расшифровать: ключ отправителя или устройства изменился.",
+        loadEarlier = "Загрузить ещё",
+        aiErrorTitle = "Ошибка ИИ",
+        dismissError = "Скрыть ошибку",
+        cancelReply = "Отменить ответ",
+        editingMessage = "Редактирование сообщения",
+        cancelEdit = "Отменить редактирование",
+        messageSending = "Отправляется",
+        messageSent = "Отправлено",
+        messageDelivered = "Доставлено",
+        messageRead = "Прочитано",
+        messageQueued = "В очереди",
+        unverified = "Не проверено",
+        attachmentDocument = "Документ вложения",
+        openInMaps = "Открыть на карте",
+        jumpToLatestMessage = "К последнему сообщению",
+        fullScreenImage = "Изображение на весь экран",
+        playVideo = "Воспроизвести видео",
+        saveMedia = "Сохранить медиа",
+        tapToClose = "Нажмите, чтобы закрыть",
+        savedToGallery = "Сохранено в галерею",
+        savedToAppFolder = "Сохранено в папку приложения",
+        saveFailed = "Не удалось сохранить",
+        noSearchResultsFor = "По запросу «%s» ничего не найдено",
+        chatFallbackTitle = "Чат",
+        savedMessagesInitials = "ИЗ",
+        wallpaperSetFailed = "Не удалось установить обои",
+        microphoneAccessDenied = "Нет доступа к микрофону",
+        locationPermissionRequired = "Для отправки геопозиции нужно разрешение на геолокацию",
+        micPermissionGrantedHoldAgain = "Разрешение получено — удерживайте кнопку записи ещё раз",
+        deleteMessageConfirm = "Удалить это сообщение?",
+        noOtherChatsAvailable = "Нет других доступных чатов",
+        acquiringGpsCoordinates = "Определение точных GPS координат...",
+        locationCoordinatesFormat = "Координаты: %1$.5f, %2$.5f\nТочность: ±%3$.0fм",
+        locationShortCoordinatesFormat = "%1$.5f, %2$.5f (±%3$.0fм)",
+        locationPrivacyNotice = "Геопозиция будет зашифрована сквозным шифрованием (E2E) и отправлена только участникам этого чата.",
+        locationAcquireFailed = "Не удалось получить текущую геопозицию. Убедитесь, что GPS включен на устройстве.",
+        sendLocationAction = "Отправить геопозицию",
+        messageSignatureInvalid = "Подпись сообщения недействительна — содержимое скрыто.",
+        waitingForSenderKey = "Ожидаем ключ шифрования отправителя…",
+        messageDecryptFailed = "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения)."
+    )
 )
 
 val LocalStrings = staticCompositionLocalOf { EnglishStrings }
