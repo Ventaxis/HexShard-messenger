@@ -1,175 +1,594 @@
 {
   "project": "HexShard Messenger",
-  "version": "11",
-  "date": "2026-11-07",
-  "securityAudit": "2026-11-07 dual audit (Android + backend): no CRITICAL/HIGH findings; tracked trade-offs live in docs/SECURITY.md (S-1..S-9)",
+  "version": "1.19.0",
+  "versionCode": 44,
+  "releaseTag": "v1.19.0",
+  "date": "2026-12-26",
+  "branch": "main-fixed",
+  "commit": "674b3f3",
+  "platform": {
+    "client": "Android 12+ (minSdk 31, targetSdk 36), Kotlin 2.2.10, Jetpack Compose Material 3, single Activity, manual Dagger AppComponent",
+    "localStorage": "Room database v16 + SQLCipher (sqlcipher-android 4.22.0, AES-256) + EncryptedSharedPreferences",
+    "backend": "Supabase PostgreSQL + RLS, Storage, Realtime WebSockets, 12 Deno edge functions"
+  },
+  "securityAudit": "Last round 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; earlier v1.18.0 review: bugs/security, Compose UX, features/architecture); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
+  "features": {
+    "e2ee": {
+      "status": "implemented",
+      "summary": "Static ECDH P-256 (secp256r1) + AES-256-GCM (96-bit IV, 128-bit tag) + ECDSA SHA-256; v3 envelope with AAD context binding; HMAC-SHA256 integrity verified before GCM decrypt; per-message encryption/MAC keys derived via HMAC-SHA256; hardware-backed non-exportable Android Keystore keys (PURPOSE_AGREE_KEY, ECDSA, HMAC); fail-closed backup",
+      "files": [
+        "app/src/main/java/com/example/crypto/E2ECryptoManager.kt",
+        "app/src/main/java/com/example/data/repository/CryptoRepository.kt",
+        "app/src/main/java/com/example/crypto/CryptoTrustPolicy.kt",
+        "app/src/main/java/com/example/data/PeerKeyTrustStore.kt"
+      ],
+      "limitation": "Static ECDH, not a Double Ratchet/PFS protocol; S-1: keys are not bound to biometric/PIN"
+    },
+    "chats": {
+      "status": "implemented",
+      "summary": "Direct 1:1 chats, Saved Messages and AI chats; durable outbox with idempotency keys and tombstones; edit/delete/forward; delivery/read status; pin; local chat/message search + remote user search; keyset message pagination; unread badges; Markdown rendering; voice messages; location messages; QR contact exchange",
+      "files": [
+        "app/src/main/java/com/example/data/database/ChatDatabase.kt",
+        "app/src/main/java/com/example/data/repository/ConversationRepository.kt",
+        "app/src/main/java/com/example/data/repository/MessageRepository.kt",
+        "app/src/main/java/com/example/data/repository/SyncManager.kt",
+        "app/src/main/java/com/example/ui/ChatViewModel.kt",
+        "app/src/main/java/com/example/ui/ChatScreen.kt"
+      ],
+      "limitation": "ConversationType.GROUP, the isGroup column and the reactions field are placeholders; no group creation/UI or reactions UI/sync"
+    },
+    "calls": {
+      "status": "implemented",
+      "summary": "1:1 P2P audio calls via WebRTC 1.3.10 with private Supabase Realtime signaling topics, STUN, mute/speaker controls, ringtone, call overlay, missed-call local entry and push kind=call",
+      "files": [
+        "app/src/main/java/com/example/calls/CallManager.kt",
+        "app/src/main/java/com/example/calls/CallSignaling.kt",
+        "app/src/main/java/com/example/calls/CallSignalingManager.kt",
+        "app/src/main/java/com/example/ui/CallOverlay.kt",
+        "supabase/migrations/20261114120000_call_topics_private_rls.sql"
+      ],
+      "limitation": "Audio only (no video tracks); STUN only (no TURN relay); no foreground service, so background calls are not supported"
+    },
+    "push": {
+      "status": "implemented",
+      "summary": "Firebase Cloud Messaging data-only pings (kind=message|call) sent by the authenticated send-push edge function; token stored in devices.fcm_token; local notification respects app toggle and runtime permission; durable atomic per-caller/per-pair rate limit (check_and_record_push_rate_limit); fails closed on rate-limit RPC errors",
+      "files": [
+        "app/src/main/java/com/example/push/PushManager.kt",
+        "supabase/functions/send-push/index.ts",
+        "supabase/migrations/20261223000000_push_rate_limits.sql",
+        "supabase/migrations/20261226000000_push_rate_limit_atomic.sql"
+      ],
+      "limitation": "S-10 open at 1.18.0: FCM data payload still includes fromUid, fromName and recipient UUID while the Privacy Policy calls pushes content-free"
+    },
+    "ai": {
+      "status": "implemented",
+      "summary": "Two personas: Ventaxis AI (id ventaxis) and HexShard AI (id hexagon); server-owned prompts and model fallback chain on Groq (OpenAI-compatible), optional Tavily web search, image prompts in AI chat, encrypted AI history, .hexbak export/import, durable daily quota (ai_usage_daily) and cooldown, strict persona validation",
+      "files": [
+        "app/src/main/java/com/example/network/AiAssistantService.kt",
+        "app/src/main/java/com/example/network/AiModelConfig.kt",
+        "app/src/main/java/com/example/data/AiPersona.kt",
+        "app/src/main/java/com/example/ui/AiSettingsDialog.kt",
+        "app/src/main/java/com/example/crypto/AiBackupManager.kt",
+        "supabase/functions/ai-assistant/index.ts",
+        "supabase/migrations/20261114210000_ai_usage_daily.sql"
+      ],
+      "limitation": "Requires owner-managed server secrets GROQ_API_KEY (and optional TAVILY_API_KEY); AI chat cannot be deleted"
+    },
+    "virtualNumbers": {
+      "status": "implemented",
+      "summary": "+999 8-digit virtual identities: reserve preferred/random candidate, confirm, change, release; expiry/orphan cleanup; owner-only reservations; public number lookup and user search; server-authoritative state and validation",
+      "files": [
+        "app/src/main/java/com/example/network/supabase/VirtualNumberService.kt",
+        "app/src/main/java/com/example/util/VirtualNumberGenerator.kt",
+        "supabase/functions/reserve-virtual-number/index.ts",
+        "supabase/functions/confirm-virtual-number/index.ts",
+        "supabase/migrations/20261114000000_owner_request_round.sql",
+        "supabase/migrations/20261114200000_release_expired_and_orphan_numbers.sql"
+      ],
+      "limitation": ""
+    },
+    "telegramLinking": {
+      "status": "implemented",
+      "summary": "@HexShardBot linking with create-challenge, 6-digit verify, bot webhook, unlink; webhook secret compared as SHA-256 digest; single-use atomic challenges; recovery tickets in a dedicated service-only table (SHA-256 hash, 10-minute TTL)",
+      "files": [
+        "app/src/main/java/com/example/network/supabase/TelegramService.kt",
+        "supabase/functions/telegram-webhook/index.ts",
+        "supabase/functions/create-telegram-challenge/index.ts",
+        "supabase/functions/verify-telegram/index.ts",
+        "supabase/functions/unlink-telegram/index.ts",
+        "supabase/functions/telegram-recovery/index.ts",
+        "supabase/migrations/20261017000000_telegram_authentication_hardening.sql"
+      ],
+      "limitation": "Client has link/unlink; recovery-ticket issuance backend exists, but a client forgot-password flow is not part of 1.18.0"
+    },
+    "safetyNumber": {
+      "status": "implemented",
+      "summary": "Out-of-band verification code: 128 bits of SHA-256 over both sorted identity keys, rendered as 8 groups of 4 hex characters; shows in peer profile for UUID-confirmed peers; since 1.18.0 computed from the served key used for outbound encryption; key-change warning; copy button",
+      "files": [
+        "app/src/main/java/com/example/crypto/SafetyNumber.kt",
+        "app/src/main/java/com/example/ui/ChatViewModel.kt",
+        "app/src/main/java/com/example/ui/PeerProfileDialog.kt",
+        "app/src/main/java/com/example/data/repository/UserRepository.kt",
+        "app/src/main/java/com/example/crypto/CryptoTrustPolicy.kt"
+      ],
+      "limitation": "Persistent verified badge, verification QR and key transparency remain backlog (S-2)"
+    },
+    "attachments": {
+      "status": "implemented",
+      "summary": "Encrypted attachments and media: images, video, voice/audio, PDF/text/octet-stream; streaming AES-GCM upload/download; exact MIME allow-list; media URL carried inside the encrypted payload; raw-shared-secret legacy fallback refused for encryption_version >= 2. Profile avatars and image/video backgrounds are validated and stored in public Supabase Storage buckets by design (per Privacy Policy)",
+      "files": [
+        "app/src/main/java/com/example/data/repository/AttachmentRepository.kt",
+        "app/src/main/java/com/example/util/MediaMessagePayload.kt",
+        "app/src/main/java/com/example/data/repository/ProfileBackgroundManager.kt",
+        "app/src/main/java/com/example/ui/AudioPlayerHelper.kt",
+        "app/src/main/java/com/example/ui/VoiceMessageHelper.kt"
+      ],
+      "limitation": "Attachments are not signed / no full AAD binding (S-4 family backlog)"
+    },
+    "themesAndIcons": {
+      "status": "implemented",
+      "summary": "Four crystal themes (blue, graphite, purple, red) with dark/light variants, plus four selectable launcher icon aliases; per-chat wallpaper support",
+      "files": [
+        "app/src/main/java/com/example/ui/theme/AppTheme.kt",
+        "app/src/main/java/com/example/ui/theme/ThemeManager.kt",
+        "app/src/main/java/com/example/ui/theme/AppIconManager.kt",
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/java/com/example/data/ChatWallpaperStore.kt"
+      ],
+      "limitation": ""
+    },
+    "selfUpdate": {
+      "status": "implemented",
+      "summary": "In-app update center checks GitHub latest official release, reads update.json (package, tag, versionCode, size, APK/sha256 URLs), downloads over HTTPS from allowed hosts, verifies SHA-256 and pinned release certificate, installs via FileProvider with REQUEST_INSTALL_PACKAGES",
+      "files": [
+        "app/src/main/java/com/example/updates/AppUpdateManager.kt",
+        "app/src/main/java/com/example/ui/UpdateCenterDialog.kt",
+        "app/src/main/res/xml/file_paths.xml"
+      ],
+      "limitation": "Installation requires the user to allow unknown-source installs (or Play install flow in Play builds)"
+    },
+    "realtimeSync": {
+      "status": "implemented",
+      "summary": "Supabase Realtime WebSocket for messages; paginated catch-up with per-page sequence cursors; durable outbox flush; token refresh propagation and queueing; edit/delete tombstones; account-scoped local database",
+      "files": [
+        "app/src/main/java/com/example/data/repository/SyncManager.kt",
+        "app/src/main/java/com/example/network/supabase/SupabaseRealtimeManager.kt",
+        "app/src/main/java/com/example/network/supabase/SessionManager.kt",
+        "app/src/main/java/com/example/data/repository/SyncPolicy.kt"
+      ],
+      "limitation": ""
+    },
+    "accountAndBackup": {
+      "status": "implemented",
+      "summary": "Server-side account deletion (storage, DB rows, auth user) with typed result and fail-closed client wipe preserving shared prefs; cloud E2EE key vault (PBKDF2 600k + AES-256-GCM) backup/restore; local .hexbak AI history archive",
+      "files": [
+        "app/src/main/java/com/example/network/supabase/SupabaseAuthService.kt",
+        "supabase/functions/delete-account/index.ts",
+        "app/src/main/java/com/example/crypto/CryptoBackupManager.kt",
+        "app/src/main/java/com/example/crypto/AiBackupManager.kt",
+        "app/src/main/java/com/example/ui/SettingsScreen.kt"
+      ],
+      "limitation": "Cloud key vault restores keys on a fresh install, but concurrent multi-device key sync is not implemented"
+    },
+    "profileAndQr": {
+      "status": "implemented",
+      "summary": "Profile editing (display name, username with login-email sync, bio, date of birth, avatar, background), reserved usernames trigger, share-token profile QR with expiry/revocation, camera/gallery QR scan, hexshard://profile deep link, user search by username/number",
+      "files": [
+        "app/src/main/java/com/example/data/repository/ProfileRepository.kt",
+        "app/src/main/java/com/example/util/QrCodeManager.kt",
+        "app/src/main/java/com/example/ui/CameraQrScannerDialog.kt",
+        "supabase/functions/update-username/index.ts",
+        "supabase/migrations/20261108000000_reserved_usernames_and_chat_deletion.sql",
+        "supabase/migrations/20261223000100_share_token_clamp_and_bucket_hardening.sql"
+      ],
+      "limitation": "Reserved usernames are reserved/assigned by owner/server admin only"
+    },
+    "localization": {
+      "status": "implemented",
+      "summary": "Russian and English UI with system-default option",
+      "files": [
+        "app/src/main/java/com/example/ui/LocalizationManager.kt"
+      ],
+      "limitation": ""
+    },
+    "devMode": {
+      "status": "implemented",
+      "summary": "Developer mode actions gated by a server-side secret phrase (never in the APK), authenticated, rate-limited and written to dev_audit with retention",
+      "files": [
+        "app/src/main/java/com/example/network/DevModeClient.kt",
+        "supabase/functions/dev-mode/index.ts",
+        "supabase/migrations/20261114190000_dev_audit.sql",
+        "supabase/migrations/20261114210000_dev_rate_limit_rpc.sql"
+      ],
+      "limitation": ""
+    },
+    "moderation": {
+      "status": "implemented",
+      "summary": "Block/unblock/report users: server tables blocked_users + content_reports with RLS, SECURITY DEFINER RPCs block_user/unblock_user/report_user, trigger + RPC enforcement blocking DIRECT messages and direct-conversation creation and push pings between blocked pairs; client ModerationRepository + ChatViewModel state + PeerProfileDialog block/report dialogs",
+      "files": [
+        "supabase/migrations/20261227000000_block_report.sql",
+        "app/src/main/java/com/example/data/repository/ModerationRepository.kt",
+        "app/src/main/java/com/example/ui/PeerProfileDialog.kt",
+        "app/src/main/java/com/example/ui/ChatViewModel.kt"
+      ],
+      "limitation": "GROUP chats are not covered by block enforcement; no admin moderation console (service_role reads content_reports)"
+    },
+    "passwordRecovery": {
+      "status": "implemented",
+      "summary": "Forgot-password flow: AuthScreen link -> telegram-recovery request ticket by username (uniform response, single-use 10-min ticket delivered to linked Telegram) -> reset-password edge function consumes ticket via CAS, sets new password via admin API, revokes sessions",
+      "files": [
+        "app/src/main/java/com/example/ui/AuthScreen.kt",
+        "app/src/main/java/com/example/network/supabase/SupabaseAuthService.kt",
+        "supabase/functions/telegram-recovery/index.ts",
+        "supabase/functions/reset-password/index.ts",
+        "supabase/migrations/20261227000100_password_reset.sql"
+      ],
+      "limitation": "Requires Telegram account linked and verified; best-effort session revoke"
+    },
+    "appLock": {
+      "status": "implemented",
+      "summary": "App lock: PIN (4-6 digits, PBKDF2-HmacSHA256 120k, salt+hash only in EncryptedSharedPreferences, constant-time compare), optional platform BiometricPrompt, lock screen on cold start and return from background, 5-attempt 30s lockout; screenshot protection toggle using FLAG_SECURE + setRecentsScreenshotEnabled (API 33+)",
+      "files": [
+        "app/src/main/java/com/example/security/AppLockManager.kt",
+        "app/src/main/java/com/example/security/AppLockBiometrics.kt",
+        "app/src/main/java/com/example/security/AppLockScreen.kt",
+        "app/src/main/java/com/example/MainActivity.kt",
+        "app/src/main/java/com/example/ui/SettingsScreen.kt"
+      ],
+      "limitation": "Keystore keys still not bound to user authentication (S-1 hardware binding remains partial); app lock defaults off, screenshot blocking defaults off"
+    },
+    "backgroundCalls": {
+      "status": "implemented",
+      "summary": "Foreground service with microphone type + CallStyle notification for Calling/Ringing/Active, full-screen intent for incoming ringing, Accept/Decline/Hang-up actions via CallActionReceiver; Android 14 background restrictions handled with notification fallback",
+      "files": [
+        "app/src/main/java/com/example/calls/CallForegroundService.kt",
+        "app/src/main/java/com/example/calls/CallActionReceiver.kt",
+        "app/src/main/java/com/example/calls/CallManager.kt",
+        "app/src/main/AndroidManifest.xml"
+      ],
+      "limitation": "Audio only; STUN only (no TURN); full-screen intent may be disabled by user/OS on Android 14+"
+    },
+    "contentFreePush": {
+      "status": "implemented",
+      "summary": "FCM data payload is { kind } only (no sender UID/name/recipient UUID); client resolves chat name locally from encrypted DB after waking sync",
+      "files": [
+        "supabase/functions/send-push/index.ts",
+        "app/src/main/java/com/example/push/PushManager.kt",
+        "app/src/main/java/com/example/data/database/ChatRepository.kt"
+      ],
+      "limitation": "If no local unread chat is found the notification is generic"
+    }
+  },
   "tasks": [
     {
       "id": "K01",
-      "related": ["N001", "N002", "N003", "N010", "N013", "N016", "F013", "F015", "F020"],
-      "title": "Verifiably installable and upgradeable database bootstrap and forward migration",
-      "status": "VERIFIED",
+      "title": "E2EE protocol, hardware keys and trust policy",
+      "status": "implemented",
       "files": [
-        "supabase/migrations/20260911000000_profile_share_tokens_and_security.sql",
-        "supabase/migrations/20260912000000_profile_backgrounds_storage.sql",
-        "supabase/migrations/20261018000000_canonical_security_and_contracts_hardening.sql",
-        "supabase/migrations/20261018120000_v7_forward_security_and_contracts.sql"
+        "app/src/main/java/com/example/crypto/E2ECryptoManager.kt",
+        "app/src/main/java/com/example/data/repository/CryptoRepository.kt",
+        "app/src/main/java/com/example/crypto/CryptoTrustPolicy.kt",
+        "app/src/main/java/com/example/data/PeerKeyTrustStore.kt"
       ],
-      "tests": "Migration syntax, table & function signatures, DDL replay order, auth checks",
-      "result": "Canonical forward migrations hardened: legacy resolve_profile_by_share_id table signature dropped and replaced with authenticated-only JSONB resolver; obsolete create_attachment overloads dropped; conversations INSERT namespace secured; attachments uploader_id and size synchronized via compatibility trigger",
-      "limitation": "Live remote Supabase deploy requires owner credentials"
+      "tests": "CryptoBackupSafetyTest, TrustAndGatePolicyTest, UndecryptableMessageTest (present; not executed in this QA pass)",
+      "result": "v3 envelope with AAD context binding, HMAC-SHA256 checked before AES-GCM decrypt, ECDSA verification, TOFU pinning and signature quarantine; non-exportable Keystore keys with fail-closed backup.",
+      "limitation": "Static ECDH (no Double Ratchet/PFS); S-1 keys not bound to biometric/PIN."
     },
     {
       "id": "K02",
-      "related": ["N014", "F022", "F023", "F024", "F025", "F026"],
-      "title": "Account deletion: typed result propagated from server to UI without wiping shared vault",
-      "status": "VERIFIED",
+      "title": "Chats, durable outbox, realtime sync and pagination",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/network/supabase/SupabaseAuthService.kt",
-        "app/src/main/java/com/example/data/database/ChatRepository.kt",
-        "app/src/main/java/com/example/ui/ChatViewModel.kt",
-        "app/src/main/java/com/example/ui/AppNavigator.kt",
-        "supabase/functions/delete-account/index.ts"
+        "app/src/main/java/com/example/data/database/ChatDatabase.kt",
+        "app/src/main/java/com/example/data/repository/MessageRepository.kt",
+        "app/src/main/java/com/example/data/repository/SyncManager.kt",
+        "app/src/main/java/com/example/data/repository/ConversationRepository.kt",
+        "app/src/main/java/com/example/network/supabase/SupabaseRealtimeManager.kt"
       ],
-      "tests": "DeleteAccountVaultPreservationTest (Robolectric, interceptor-faked server): failure preserves vault, confirmed deletion returns typed Success, unauthenticated deletion fails closed; gradle :app:testDebugUnitTest",
-      "result": "Server-side account deletion with typed DeleteAccountResult propagated from service through repository to ViewModel, fail-closed handling, and account-scoped local data wipe without destroying shared prefs",
-      "limitation": "Multi-user hardware keystore separation constrained by single Android Keystore"
+      "tests": "SyncCursorTest, ChatDeduplicationTest, ConversationDeletionTest, ConversationPeerResolverTest, ActiveChatTrackerTest, MarkdownParserTest, LocationDataTest",
+      "result": "Durable outbox with idempotency keys and tombstones, paginated catch-up with sequence cursors, edit/delete/forward, keyset message pagination, unread counter fixes, Saved Messages and AI chats.",
+      "limitation": "GROUP enum / isGroup / reactions are placeholders only; no group chats or reactions."
     },
     {
       "id": "K03",
-      "related": ["F027", "F028", "F029", "F030", "F031"],
-      "title": "Crypto backup without replacing active identity",
-      "status": "VERIFIED",
+      "title": "1:1 P2P audio calls",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/crypto/CryptoBackupManager.kt",
-        "app/src/main/java/com/example/crypto/E2ECryptoManager.kt",
-        "app/src/test/java/com/example/CryptoBackupSafetyTest.kt"
+        "app/src/main/java/com/example/calls/CallManager.kt",
+        "app/src/main/java/com/example/calls/CallSignaling.kt",
+        "app/src/main/java/com/example/calls/CallSignalingManager.kt",
+        "app/src/main/java/com/example/ui/CallOverlay.kt",
+        "supabase/migrations/20261114120000_call_topics_private_rls.sql"
       ],
-      "tests": "Fingerprint preservation before/after backup attempt; hardware key non-destructive failure test; CryptoBackupSafetyTest",
-      "result": "Eliminated destructive software keypair fallback; verified fail-closed HardwareKeyNonExportableException when exportable keys are absent; correspondence checks ensure public and private keys match prior to backup payload derivation",
-      "limitation": "Hardware-backed Android Keystore keys cannot be exported off-chip"
+      "tests": "CallSignalingTest",
+      "result": "WebRTC audio calls with private Realtime signaling topics, ringtone, mute/speaker, call overlay, missed-call entries and push kind=call.",
+      "limitation": "Audio only; STUN only; in-process/foreground only — background calls need a foreground service (backlog)."
     },
     {
       "id": "K04",
-      "related": ["N004", "N005", "N006", "N007", "N008", "N009", "F005", "F006", "F007", "F008", "F010", "F011", "F012"],
-      "title": "Telegram service: inbox, OTP state, idempotency and delivery outbox",
-      "status": "VERIFIED",
+      "title": "Push notifications and rate limiting",
+      "status": "implemented",
       "files": [
-        "supabase/functions/telegram-webhook/index.ts",
-        "supabase/functions/verify-telegram/index.ts",
-        "supabase/functions/telegram-recovery/index.ts"
+        "app/src/main/java/com/example/push/PushManager.kt",
+        "supabase/functions/send-push/index.ts",
+        "supabase/migrations/20261223000000_push_rate_limits.sql",
+        "supabase/migrations/20261226000000_push_rate_limit_atomic.sql"
       ],
-      "tests": "Validation of mandatory webhook secret, non-reset of attempts on repeated /start, idempotent verify",
-      "result": "Closed security holes in webhook and verify functions: secret token validation compares SHA-256 digests in constant time (no length leak) and fails closed; attempts counter preserved across repeated /start commands; atomic row-locked verify_telegram_challenge_atomic and single-use recovery challenges",
-      "limitation": "Live Telegram Bot API delivery depends on configured TELEGRAM_BOT_TOKEN secret"
+      "tests": "Deno suite 67 tests at 1.18.0 (no dedicated send-push test in HEAD)",
+      "result": "Data-only FCM pings (kind=message|call), server-side token lookup, atomic check_and_record_push_rate_limit, fail-closed rate limiter, account-switch filter, notification toggle/permission handling.",
+      "limitation": "S-10 open at 1.18.0: FCM payload includes fromUid, fromName, recipient UUID while Privacy Policy says content-free."
     },
     {
       "id": "K05",
-      "related": ["F044", "F045"],
-      "title": "Common session and token gateway",
-      "status": "VERIFIED",
+      "title": "AI personas (Ventaxis AI, HexShard AI) and quotas",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/network/supabase/SessionManager.kt",
-        "app/src/main/java/com/example/network/supabase/SupabaseRealtimeManager.kt",
-        "app/src/main/java/com/example/data/repository/SyncManager.kt"
+        "app/src/main/java/com/example/network/AiAssistantService.kt",
+        "app/src/main/java/com/example/network/AiModelConfig.kt",
+        "app/src/main/java/com/example/data/AiPersona.kt",
+        "supabase/functions/ai-assistant/index.ts",
+        "supabase/migrations/20261114210000_ai_usage_daily.sql"
       ],
-      "tests": "Session token refresh propagation to Realtime; unit tests passing",
-      "result": "Centralized token refresh mutex and state machine; updateAccessToken sends access_token event over active WebSocket, transparently reconnects, or queues the token during transitional states and flushes it after channel join (no silent drops); SyncManager propagates session changes seamlessly",
-      "limitation": ""
+      "tests": "AiPipelineTest, supabase/functions/_tests/ai_assistant.test.ts",
+      "result": "Server-owned persona prompts and Groq model chain, optional Tavily search, image input, durable daily quota, cooldown, strict persona_id validation, encrypted transcript and .hexbak backup.",
+      "limitation": "Requires GROQ_API_KEY and optional TAVILY_API_KEY server secrets."
     },
     {
       "id": "K06",
-      "related": ["N015", "F038", "F039", "F040", "F041", "F046", "F047", "F048", "F049", "F050"],
-      "title": "Durable send and synchronization unified model",
-      "status": "VERIFIED",
+      "title": "+999 virtual numbers",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/data/repository/SyncManager.kt",
-        "app/src/main/java/com/example/data/repository/MessageRepository.kt",
-        "app/src/test/java/com/example/SyncCursorTest.kt"
+        "app/src/main/java/com/example/network/supabase/VirtualNumberService.kt",
+        "app/src/main/java/com/example/util/VirtualNumberGenerator.kt",
+        "supabase/functions/reserve-virtual-number/index.ts",
+        "supabase/functions/confirm-virtual-number/index.ts"
       ],
-      "tests": "Catch-up pagination and ACK persistence; gradle :app:testDebugUnitTest; SyncCursorTest",
-      "result": "Paginated global sequence catch-up with per-page cursor checkpointing, bounded loop protection on both the global stream and the per-conversation catch-up (100-page cap plus a full-page cursor-stall guard against malformed sequence rows), and durable outbox deduplication",
-      "limitation": ""
+      "tests": "VirtualNumberIdentityTest, VirtualNumberReservationTest",
+      "result": "8-digit +999 number reservation/confirmation/change/release, strict preferred-number handling, expiry and orphan cleanup, public lookup and search.",
+      "limitation": "Live availability depends on deployed Supabase RPCs."
     },
     {
       "id": "K07",
-      "related": ["F037", "F053", "F054"],
-      "title": "Edit and delete through durable queue and tombstone processing",
-      "status": "VERIFIED",
+      "title": "Telegram linking and recovery tickets",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/data/repository/MessageRepository.kt",
-        "app/src/main/java/com/example/data/repository/SyncManager.kt"
+        "app/src/main/java/com/example/network/supabase/TelegramService.kt",
+        "supabase/functions/telegram-webhook/index.ts",
+        "supabase/functions/create-telegram-challenge/index.ts",
+        "supabase/functions/verify-telegram/index.ts",
+        "supabase/functions/unlink-telegram/index.ts",
+        "supabase/functions/telegram-recovery/index.ts"
       ],
-      "tests": "Soft delete empty payload handling and edit recipient targeting",
-      "result": "Tombstones processed first before payload check in SyncManager; editMessage accurately encrypts for peer or self/AI recipients and verifies RPC response; local cache rolled back on server edit failure",
-      "limitation": ""
+      "tests": "telegram_webhook.test.ts, telegram_recovery.test.ts, verify_telegram.test.ts (Deno)",
+      "result": "Bot webhook with SHA-256 digest secret check, single-use atomic challenges, 6-digit verify, unlink, hashed single-use recovery tickets separated from linking challenges.",
+      "limitation": "Client password-recovery UX is not in 1.18.0 (backend tickets exist); only change-password while signed in."
     },
     {
       "id": "K08",
-      "related": ["F055", "F056", "F057", "F058", "F059", "F060", "F061"],
-      "title": "Media pipeline, metadata and cleanup",
-      "status": "VERIFIED",
+      "title": "Encrypted attachments, media and profile backgrounds",
+      "status": "implemented",
       "files": [
         "app/src/main/java/com/example/data/repository/AttachmentRepository.kt",
-        "app/src/main/java/com/example/data/database/ChatRepository.kt",
-        "app/src/main/java/com/example/ui/ChatViewModel.kt"
+        "app/src/main/java/com/example/util/MediaMessagePayload.kt",
+        "app/src/main/java/com/example/data/repository/ProfileBackgroundManager.kt"
       ],
-      "tests": "MIME separation from MessageType, cache isolation; AttachmentMimeTypeTest verifies exact type/subtype matching, parameter stripping and look-alike rejection",
-      "result": "Exact type/subtype MIME validation (parameters stripped, prefix look-alikes rejected), streaming AES-GCM cipher pipeline to prevent OOM, uploader_id and owner_id alignment, and account-scoped cache clearing on account deletion",
-      "limitation": ""
+      "tests": "AttachmentMimeTypeTest, AttachmentLegacyFallbackTest, MediaMessagePayloadTest, ProfileBackgroundValidationTest, AvatarMetadataGuardTest",
+      "result": "Streaming AES-GCM attachment pipeline, exact MIME allow-list, media URL inside encrypted payload, legacy raw-secret fallback refused for encryption_version >= 2, avatar/background validation (public storage by design).",
+      "limitation": "Attachments remain unsigned / without full AAD binding (S-4 family backlog)."
     },
     {
       "id": "K09",
-      "related": ["F032", "F033", "F034"],
-      "title": "Cryptographic trust, multi-device and quarantine",
-      "status": "VERIFIED",
+      "title": "Safety number (S-2) and key-change warning",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/data/repository/CryptoRepository.kt",
-        "app/src/main/java/com/example/crypto/E2ECryptoManager.kt"
+        "app/src/main/java/com/example/crypto/SafetyNumber.kt",
+        "app/src/main/java/com/example/ui/ChatViewModel.kt",
+        "app/src/main/java/com/example/ui/PeerProfileDialog.kt",
+        "app/src/main/java/com/example/crypto/CryptoTrustPolicy.kt"
       ],
-      "tests": "Signature verification and outbound self-decryption separation",
-      "result": "Inbound peer message digital signatures strictly verified against canonical protocol envelopes; invalid signatures quarantined with Security Alert warning rather than presenting forged text; HMAC integrity checks precede GCM decryption",
-      "limitation": ""
+      "tests": "SafetyNumberTest",
+      "result": "SHA-256 safety number over both identity keys, aligned in 1.18.0 to the served outbound key, shown for UUID-confirmed peers with key-change warning and copy button.",
+      "limitation": "Persistent verified badge, verification QR and key transparency remain backlog."
     },
     {
       "id": "K10",
-      "related": ["F062", "F063", "F064", "F065", "F066", "F067"],
-      "title": "+999 virtual numbers, profile and QR integrity",
-      "status": "VERIFIED",
+      "title": "Themes, launcher icons and in-app self-update",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/network/supabase/VirtualNumberService.kt",
-        "app/src/main/java/com/example/data/repository/ProfileRepository.kt",
-        "app/src/test/java/com/example/VirtualNumberIdentityTest.kt"
+        "app/src/main/java/com/example/ui/theme/AppTheme.kt",
+        "app/src/main/java/com/example/ui/theme/ThemeManager.kt",
+        "app/src/main/java/com/example/ui/theme/AppIconManager.kt",
+        "app/src/main/java/com/example/updates/AppUpdateManager.kt",
+        "app/src/main/java/com/example/ui/UpdateCenterDialog.kt"
       ],
-      "tests": "Virtual number normalization and authoritative state check; VirtualNumberIdentityTest",
-      "result": "8-digit +999 number validation, account-scoped persistence without empty-string wiping, and authoritative server sync",
-      "limitation": ""
+      "tests": "No dedicated unit test at 1.18.0; verified by code inspection",
+      "result": "Four themes x dark/light, four launcher icon aliases, GitHub-release update check with update.json, SHA-256, pinned release certificate and FileProvider install.",
+      "limitation": "R8 minification disabled in release (backlog); self-update needs unknown-source permission."
     },
     {
       "id": "K11",
-      "related": ["F001", "F051"],
-      "title": "AI generation, transcript and quota consistency",
-      "status": "VERIFIED",
+      "title": "Account deletion, key backup and local archive",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/network/AiAssistantService.kt",
-        "supabase/functions/ai-assistant/index.ts",
-        "app/src/test/java/com/example/AiPipelineTest.kt"
+        "app/src/main/java/com/example/network/supabase/SupabaseAuthService.kt",
+        "supabase/functions/delete-account/index.ts",
+        "app/src/main/java/com/example/crypto/CryptoBackupManager.kt",
+        "app/src/main/java/com/example/crypto/AiBackupManager.kt"
       ],
-      "tests": "AI conversation isolation and prompt outbox deduplication; AiPipelineTest",
-      "result": "Strict persona validation: an unknown persona_id is rejected with HTTP 400 UNKNOWN_PERSONA, while a missing persona_id falls back to the documented default (hexagon) for pre-persona-routing clients; system prompts, conversation type isolation, and resilient quota error localization",
-      "limitation": ""
+      "tests": "DeleteAccountVaultPreservationTest, CryptoBackupSafetyTest",
+      "result": "Server-side deletion of storage/DB/auth with typed result, fail-closed client wipe preserving shared prefs, cloud E2EE key vault (PBKDF2 600k + AES-256-GCM), .hexbak AI archive.",
+      "limitation": "No concurrent multi-device key sync; single Keystore identity per account/device."
     },
     {
       "id": "K12",
-      "related": [],
-      "title": "Product state and lifecycle",
-      "status": "VERIFIED",
+      "title": "Database migrations, edge functions and CI/CD",
+      "status": "implemented",
       "files": [
-        "app/src/main/java/com/example/ui/ChatScreen.kt"
+        ".github/workflows/build.yml",
+        ".github/workflows/release.yml",
+        "supabase/migrations/",
+        "supabase/functions/"
       ],
-      "tests": "Lifecycle and state preservation across configuration changes",
-      "result": "rememberSaveable integration for active message drafting preventing input loss on screen rotation or lifecycle events",
-      "limitation": ""
+      "tests": "Android: 26 test files / 123 @Test methods; Deno: 7 test files / 67 tests (counts at HEAD; not run in this QA pass)",
+      "result": "38 forward migrations (latest 20261226000000_push_rate_limit_atomic.sql), 12 edge functions, strict RLS, build workflow on push/PR to main-fixed, release workflow on v* tags with tests, 16 KB ELF/ZIP alignment check, update.json/sha256 and GitHub Release; release tag/versionName/versionCode pre-flight check added in this QA pass.",
+      "limitation": "Live Supabase/Telegram/FCM/Groq secrets are owner-managed; tests are not executed by this QA pass."
     }
-  ]
+  ],
+  "backlog": [
+    {
+      "id": "B01",
+      "title": "Background calls (foreground service)",
+      "status": "implemented",
+      "notes": "Implemented in 1.19.0: CallForegroundService (microphone FGS) + CallStyle notification + full-screen intent + Accept/Decline/Hang-up actions; fallback notification when FGS start is forbidden. TURN/video remain separate backlog items."
+    },
+    {
+      "id": "B02",
+      "title": "R8 minification and resource shrinking",
+      "status": "planned",
+      "notes": "isMinifyEnabled=false and isShrinkResources=false in app/build.gradle.kts after the 1.17.0/1.17.1 release APK failed to start; needs safe keep rules and on-device verification."
+    },
+    {
+      "id": "B03",
+      "title": "S-1: app lock / biometric key binding",
+      "status": "partially_implemented",
+      "notes": "Implemented in 1.19.0: app lock with PIN/biometrics + screenshot protection. Keystore keys still not hardware-bound to user authentication (setUserAuthenticationRequired remains false)."
+    },
+    {
+      "id": "B04",
+      "title": "S-3: TLS certificate pinning",
+      "status": "backlog",
+      "notes": "No certificate pinning (shared Supabase infrastructure); system trust anchors + signature quarantine; needs dedicated endpoint/proxy with pinned CA."
+    },
+    {
+      "id": "B05",
+      "title": "S-10: FCM payload metadata vs Privacy Policy",
+      "status": "fixed",
+      "notes": "Fixed in 1.19.0: FCM data payload stripped to { kind } only; recipient UUID used only server-side for token lookup/rate limit; chat name resolved locally from encrypted DB."
+    },
+    {
+      "id": "B06",
+      "title": "S-2 remaining: persistent verified badge, verification QR, key transparency",
+      "status": "backlog",
+      "notes": "Safety number and key-change warning are shipped; persistent badge/QR/key transparency remain."
+    },
+    {
+      "id": "B07",
+      "title": "S-4 family: attachment signature / full AAD binding",
+      "status": "backlog",
+      "notes": "Legacy raw-shared-secret fallback is gated for encryption_version >= 2; full cryptographic binding of attachments remains."
+    },
+    {
+      "id": "B08",
+      "title": "S-8: durable /start challenge-mint rate limit",
+      "status": "backlog",
+      "notes": "The webhook /start mint cap is per-isolate in-memory; a durable DB limit needs a schema change."
+    },
+    {
+      "id": "B09",
+      "title": "Block / report users",
+      "status": "implemented",
+      "notes": "Implemented in 1.19.0: blocked_users/content_reports migration (RLS + RPCs + trigger enforcement + send/push guards), ModerationRepository, ChatViewModel, PeerProfileDialog block/report UI."
+    },
+    {
+      "id": "B10",
+      "title": "Password recovery / client recovery flow",
+      "status": "implemented",
+      "notes": "Implemented in 1.19.0: forgot-password dialog, telegram-recovery ticket request branch, reset-password edge function with CAS + admin password update + session revoke, migration 20261227000100."
+    },
+    {
+      "id": "B11",
+      "title": "Multi-device support and key sync",
+      "status": "planned",
+      "notes": "devices_account_id_unique enforces one active key row per account; cloud key vault restores keys on a new install, but concurrent multi-device sessions/key sync are not implemented."
+    },
+    {
+      "id": "B12",
+      "title": "Group chats",
+      "status": "backlog",
+      "notes": "ConversationType.GROUP, ChatEntity.isGroup and migration mapping exist only as scaffolding; no group creation/UI/server semantics."
+    },
+    {
+      "id": "B13",
+      "title": "Message reactions",
+      "status": "backlog",
+      "notes": "MessageEntity.reactions, updateMessageReactions DAO query and message_reactions table exist as scaffolding; no UI or sync."
+    },
+    {
+      "id": "B14",
+      "title": "FLAG_SECURE screen protection",
+      "status": "implemented",
+      "notes": "Implemented in 1.19.0: Settings toggle applies FLAG_SECURE + recents screenshot protection (API 33+); default off."
+    },
+    {
+      "id": "B15",
+      "title": "Hilt cleanup",
+      "status": "planned",
+      "notes": "DI is a manual Dagger AppComponent while Hilt dependencies/plugins remain in the build files; cleanup tracked."
+    },
+    {
+      "id": "B16",
+      "title": "Video calls",
+      "status": "backlog",
+      "notes": "CallManager/CallOverlay implement audio only; no video track/source."
+    }
+  ],
+  "migrations": {
+    "directory": "supabase/migrations",
+    "count": 40,
+    "first": "20260908000000_hexshard_v11_schema.sql",
+    "latest": "20261227000100_password_reset.sql",
+    "recent": [
+      "20261223000000_push_rate_limits.sql",
+      "20261223000100_share_token_clamp_and_bucket_hardening.sql",
+      "20261223000200_round1_sql_fixes.sql",
+      "20261225000000_round2_security_fixes.sql",
+      "20261226000000_push_rate_limit_atomic.sql",
+      "20261227000000_block_report.sql",
+      "20261227000100_password_reset.sql"
+    ],
+    "notes": "Count at v1.19.0. Both 2026-12-27 migrations were dry-run in a rolled-back transaction against production and applied before the 1.19.0 release."
+  },
+  "edgeFunctions": {
+    "directory": "supabase/functions",
+    "count": 13,
+    "names": [
+      "ai-assistant",
+      "confirm-virtual-number",
+      "create-telegram-challenge",
+      "delete-account",
+      "dev-mode",
+      "reserve-virtual-number",
+      "reset-password",
+      "send-push",
+      "telegram-recovery",
+      "telegram-webhook",
+      "unlink-telegram",
+      "update-username",
+      "verify-telegram"
+    ],
+    "shared": [
+      "supabase/functions/_shared/cors.ts",
+      "supabase/functions/_shared/supabaseClient.ts"
+    ]
+  },
+  "tests": {
+    "android": {
+      "files": 26,
+      "testCases": 123,
+      "frameworks": "JUnit4, Robolectric 4.16.1, Roborazzi, MockK, MockWebServer, Truth",
+      "command": "./gradlew :app:testDebugUnitTest",
+      "executedInThisPass": false
+    },
+    "deno": {
+      "files": 9,
+      "testCases": 93,
+      "command": "deno test -A supabase/functions/_tests/",
+      "executedInThisPass": true
+    }
+  },
+  "ci": {
+    "build": ".github/workflows/build.yml — push/PR to main-fixed + workflow_dispatch: Deno tests, Android unit tests, debug APK artifact",
+    "release": ".github/workflows/release.yml — push tag v*: tag/versionName/positive versionCode pre-flight check, Deno tests, Android unit tests, signed release APK, 16 KB ELF + zipalign check, update.json + sha256, GitHub Release",
+    "releaseVersionRule": "Tag must equal 'v' + versionName from app/build.gradle.kts; versionCode must be a positive integer"
+  }
 }
