@@ -844,6 +844,7 @@ class SyncManager(
             // user is not currently looking at; old history re-synced after
             // login/reinstall is not counted as unread.
             if (!content.isMe && !record.isSelfMessage && !record.isAiConversation &&
+                !content.isDecryptionError &&
                 !com.example.data.ActiveChatTracker.isChatActive(resolvedChatId) &&
                 com.example.data.ActiveChatTracker.isWithinUnreadWindow(parseCreatedAtMillis(record.obj))
             ) {

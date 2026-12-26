@@ -528,13 +528,13 @@ class ProfileRepository(private val context: Context?) {
             if (displayName != null && updatedObj.has("display_name")) {
                 val returnedDisp = updatedObj.optString("display_name", "")
                 if (returnedDisp != displayName.trim()) {
-                    Timber.w("Server returned display_name '$returnedDisp' differing from requested '${displayName.trim()}'")
+                    Timber.w("Server returned display_name differing from requested value")
                 }
             }
             if (canonicalDobToSend != null && updatedObj.has("date_of_birth")) {
                 val returnedDob = updatedObj.optString("date_of_birth", "")
                 if (returnedDob != canonicalDobToSend) {
-                    Timber.w("Server returned date_of_birth '$returnedDob' differing from requested '$canonicalDobToSend'")
+                    Timber.w("Server returned date_of_birth differing from requested value")
                 }
             }
 

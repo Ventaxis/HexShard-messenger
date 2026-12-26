@@ -104,7 +104,7 @@ fun HexButton(
     isLoading: Boolean = false,
     leadingIcon: ImageVector? = null,
     containerColor: Color = HexShardTeal,
-    contentColor: Color = Color.White
+    contentColor: Color = HexOnAccent
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()

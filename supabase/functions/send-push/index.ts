@@ -101,11 +101,18 @@ Deno.serve(async (req) => {
       p_caller: uid,
       p_recipient: recipient,
     });
-    if (!rlError && allowed === false) {
+    if (rlError) {
+      console.warn("push rate limit RPC failed:", rlError.message);
+      return new Response(JSON.stringify({ error: "Rate limiter unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    if (allowed !== true) {
       return new Response(JSON.stringify({ error: "Too many requests" }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
   } catch (_rlErr) {
-    // Best-effort: limiter storage errors must never block push delivery.
+    // Fail closed: without the atomic limiter we cannot guarantee the SEC-06
+    // push quotas, so refuse instead of letting a caller spam notifications.
+    console.warn("push rate limit unavailable:", _rlErr);
+    return new Response(JSON.stringify({ error: "Rate limiter unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
   // SECURITY: the display name shown in the push title comes from the caller's own
   // profile row, never from the request body — a caller must not be able to spoof

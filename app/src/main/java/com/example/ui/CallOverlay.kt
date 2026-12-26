@@ -41,14 +41,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.calls.CallManager
 import com.example.calls.CallState
-import com.example.ui.theme.HexShardTeal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private val CallOverlayBg: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDarkBg
-private val CallButtonBg: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDarkSurfaceHover
-private val CallAcceptGreen: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexShardTeal
-private val CallDeclineRed: androidx.compose.ui.graphics.Color @Composable get() = com.example.ui.theme.HexDanger
+// Fullscreen call overlay is always dark: white text and controls sit on fixed
+// graphite surfaces regardless of the active app theme (light themes used to
+// render white icons on an almost white background).
+private val CallOverlayBg = Color(0xFF0E1116)
+private val CallButtonBg = Color(0xFF222A36)
+private val CallAcceptGreen = Color(0xFF2FA96B)
+private val CallDeclineRed = Color(0xFFD9534F)
+private val CallTextSecondary = Color(0xFF97A3B4)
 
 @Composable
 fun CallOverlay() {
@@ -125,7 +128,7 @@ private fun CallOverlayContent(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(HexShardTeal, shape = CircleShape),
+                            .background(CallAcceptGreen, shape = CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -156,7 +159,7 @@ private fun CallOverlayContent(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = statusText,
-                color = com.example.ui.theme.HexTextSecondary,
+                color = CallTextSecondary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1

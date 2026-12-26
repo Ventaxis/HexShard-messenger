@@ -203,10 +203,17 @@ class ChatViewModel @Inject constructor(
             if (profile != null) {
                 profile.avatarUrl?.let { url -> repository.context?.let { com.example.data.PeerAvatarStore.put(it, chat.recipientId, url) } }
                 // S-2: out-of-band key verification code derived from both identity keys.
-                // Uses the PINNED peer key (TOFU), so the shown code matches what we trust.
-                val safetyNumber: String? = try {
+                // It must cover the key outbound messages are actually encrypted to:
+                // outbound follows the served key (CryptoTrustPolicy.outboundKey), so a
+                // silently swapped served key changes the code and makes an out-of-band
+                // comparison with the peer fail instead of showing a false match.
+                // Only show it for a UUID-confirmed peer (legacy name-resolved chats are skipped).
+                val identityConfirmed = chat.recipientId.isNotBlank() && chat.recipientId == profile.id
+                var keyChanged = false
+                val safetyNumber: String? = if (!identityConfirmed) null else try {
                     val trusted = repository.userRepository.getTrustedUserPublicKey(profile.id)
-                    val peerKey = trusted?.pinnedKey ?: trusted?.key
+                    keyChanged = trusted?.keyChanged == true
+                    val peerKey = trusted?.key ?: trusted?.pinnedKey
                     if (peerKey == null) null
                     else com.example.crypto.SafetyNumber.compute(
                         com.example.crypto.E2ECryptoManager.getMyPublicKey(repository.getCurrentUserId()).encoded,
@@ -215,9 +222,13 @@ class ChatViewModel @Inject constructor(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    keyChanged = false
                     null
                 }
-                _viewingPeerProfile.value = profile.copy(safetyNumber = safetyNumber)
+                _viewingPeerProfile.value = profile.copy(
+                    safetyNumber = safetyNumber,
+                    safetyNumberKeyChanged = keyChanged
+                )
             } else {
                 _chatCreateError.value = "Не удалось загрузить профиль. Проверьте соединение и попробуйте снова."
             }
@@ -287,7 +298,13 @@ class ChatViewModel @Inject constructor(
             _selectedChatId.collectLatest { id ->
                 com.example.data.ActiveChatTracker.setActiveChat(id)
                 if (id != null) {
-                    runCatching { repository.clearUnreadCount(id) }
+                    try {
+                        repository.clearUnreadCount(id)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Badge reset is best-effort; never break window init.
+                    }
                 }
                 initializeMessageWindow(id)
             }
@@ -308,6 +325,19 @@ class ChatViewModel @Inject constructor(
             repository.refreshAccount()
         } catch (_: Exception) {
             // Best-effort; realtime reconnect still runs on its own.
+        }
+        // Messages that arrived while the app was in the background counted the
+        // currently open chat as unread; clear it now that it is on screen again.
+        com.example.data.ActiveChatTracker.activeChatId?.let { activeId ->
+            viewModelScope.launch {
+                try {
+                    repository.clearUnreadCount(activeId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort.
+                }
+            }
         }
     }
 

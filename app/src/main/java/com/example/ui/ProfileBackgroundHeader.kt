@@ -79,7 +79,7 @@ fun ProfileBackgroundHeader(
             .fillMaxWidth()
             .height(260.dp)
             .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-            .background(HexDarkBg)
+            .background(Color(0xFF0E1116))
     ) {
         // 1. BACKGROUND LAYER (Video, Image, or Default dark cinematic gradient)
         if (hasBackground) {
@@ -104,9 +104,9 @@ fun ProfileBackgroundHeader(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                HexDarkSurface,
-                                HexDarkSurfaceElevated,
-                                HexDarkBg
+                                Color(0xFF141922),
+                                Color(0xFF10141B),
+                                Color(0xFF0E1116)
                             )
                         )
                     )
@@ -151,7 +151,7 @@ fun ProfileBackgroundHeader(
                     Icon(
                         imageVector = if (hasBackground) Icons.Default.Wallpaper else Icons.Default.AddPhotoAlternate,
                         contentDescription = strings.profileBackground,
-                        tint = if (hasBackground) HexShardTeal else Color.White,
+                        tint = if (hasBackground) Color(0xFF7BA6F5) else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -201,7 +201,7 @@ fun ProfileBackgroundHeader(
                 text = name.ifBlank { "User" },
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Medium,
-                color = HexTextPrimary
+                color = Color.White
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -209,7 +209,7 @@ fun ProfileBackgroundHeader(
             // Username
             Text(
                 text = "@$username",
-                color = HexTextSecondary,
+                color = Color(0xCCFFFFFF),
                 fontSize = 14.sp
             )
 
@@ -218,7 +218,7 @@ fun ProfileBackgroundHeader(
                 Text(
                     text = privateVirtualNumber,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = HexShardTeal,
+                    color = Color(0xFF9BC0FF),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -241,7 +241,7 @@ fun ProfileBackgroundHeader(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = strings.onlineStatus,
-                    color = HexShardTealLight,
+                    color = HexOnlineGreen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )

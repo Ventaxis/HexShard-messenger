@@ -45,7 +45,9 @@ class UserRepository(
         val dateOfBirth: String,
         val isOnline: Boolean = false,
         /** S-2 safety number: both identity keys hashed; null when the peer key is unavailable. */
-        val safetyNumber: String? = null
+        val safetyNumber: String? = null,
+        /** True when the peer's served key differs from the locally pinned one. */
+        val safetyNumberKeyChanged: Boolean = false
     )
 
     private val publicKeyCache = ConcurrentHashMap<String, CachedKey>()

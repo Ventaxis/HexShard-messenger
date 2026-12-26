@@ -7,11 +7,11 @@ import org.junit.Test
 
 class ActiveChatTrackerTest {
     @Test
-    fun `recent or unknown timestamp counts as unread`() {
+    fun `recent timestamp counts as unread and unknown timestamp does not`() {
         val now = 10_000_000_000L
         assertTrue(ActiveChatTracker.isWithinUnreadWindow(now - 60_000, now))
         assertTrue(ActiveChatTracker.isWithinUnreadWindow(now, now))
-        assertTrue(ActiveChatTracker.isWithinUnreadWindow(null, now))
+        assertFalse(ActiveChatTracker.isWithinUnreadWindow(null, now))
     }
 
     @Test

@@ -35,7 +35,7 @@ object ActiveChatTracker {
 
     /** New unread only for messages received recently, never for old history. */
     fun isWithinUnreadWindow(createdAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        if (createdAtMillis == null) return true
+        if (createdAtMillis == null) return false
         return (nowMillis - createdAtMillis) <= UNREAD_WINDOW_MS
     }
 }

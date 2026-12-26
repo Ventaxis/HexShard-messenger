@@ -285,12 +285,15 @@ class AttachmentRepository(
         val sharedSecret = if (isSelf) {
             E2ECryptoManager.deriveSelfStorageSecret(currentUserId)
         } else {
-            // SECURITY: encrypt to the PINNED identity key (TOFU); the served key is
-            // only a first-contact fallback. A changed served key must never redirect
-            // attachment uploads to an attacker key.
+            // Outbound attachments follow the same policy as outbound text messages
+            // (CryptoTrustPolicy.outboundKey): encrypt to the recipient's currently
+            // served key, with the pinned TOFU key as fallback. A silently swapped
+            // served key changes the S-2 safety number, so out-of-band comparison
+            // catches it; keeping a stale pinned key would make media undecryptable
+            // after the peer legitimately reinstalls/rotates keys.
             val trusted = userRepository.getTrustedUserPublicKey(recipientId)
             if (trusted != null && trusted.keyChanged) {
-                Timber.w("SECURITY: recipient $recipientId key changed vs pinned key; keeping pinned key for attachment upload")
+                Timber.w("Recipient $recipientId rotated identity key; encrypting attachment to the served key")
             }
             val recPubKey = com.example.crypto.CryptoTrustPolicy.outboundKey(trusted?.key, trusted?.pinnedKey)
             if (recPubKey == null) {

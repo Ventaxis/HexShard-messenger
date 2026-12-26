@@ -747,9 +747,9 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = if (isRussian) {
-                                                    "Подсказка: Supabase требует подтверждение почты. Отключите 'Confirm email' в консоли Supabase (Authentication -> Providers -> Email) или проверьте почту."
+                                                    "Попробуйте войти ещё раз чуть позже. Если ошибка повторяется, обратитесь в поддержку."
                                                 } else {
-                                                    "Tip: Supabase requires email verification. Turn off 'Confirm email' in Supabase Dashboard (Authentication -> Providers -> Email) or verify your account."
+                                                    "Please try signing in again later. If the problem persists, contact support."
                                                 },
                                                 color = HexWarning,
                                                 fontSize = 12.sp,

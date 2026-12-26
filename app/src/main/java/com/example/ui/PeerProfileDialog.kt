@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -22,10 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +61,7 @@ fun PeerProfileDialog(
             color = bg,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
                 .wrapContentHeight()
                 .padding(vertical = 24.dp)
                 .testTag("peer_profile_dialog")
@@ -75,7 +81,7 @@ fun PeerProfileDialog(
                     if (!bgPath.isNullOrBlank()) {
                         Image(
                             painter = rememberAsyncImagePainter(model = bgPath),
-                            contentDescription = "Profile Background",
+                            contentDescription = strings.profileBackground,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
@@ -86,8 +92,8 @@ fun PeerProfileDialog(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            HexDarkSurfaceElevated,
-                                            HexDarkBg
+                                            Color(0xFF141922),
+                                            Color(0xFF0E1116)
                                         )
                                     )
                                 )
@@ -125,7 +131,7 @@ fun PeerProfileDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Close",
+                                    contentDescription = strings.closeAction,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -143,7 +149,7 @@ fun PeerProfileDialog(
                         if (!avatarUrl.isNullOrBlank()) {
                             Image(
                                 painter = rememberAsyncImagePainter(model = avatarUrl),
-                                contentDescription = "User Avatar",
+                                contentDescription = profile.displayName.ifBlank { strings.profile },
                                 modifier = Modifier
                                     .size(76.dp)
                                     .clip(CircleShape)
@@ -156,11 +162,7 @@ fun PeerProfileDialog(
                                 modifier = Modifier
                                     .size(76.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(SpotifyGreen, HexShardTealDim)
-                                        )
-                                    ),
+                                    .background(SolidColor(HexShardTeal)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -248,6 +250,7 @@ fun PeerProfileDialog(
 
                     // Safety number (S-2): out-of-band verification of both identity keys
                     if (!profile.safetyNumber.isNullOrBlank()) {
+                        val clipboard = LocalClipboardManager.current
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = cardBg,
@@ -270,25 +273,71 @@ fun PeerProfileDialog(
                                         text = strings.safetyNumber,
                                         fontSize = 11.sp,
                                         color = txtSec,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(profile.safetyNumber)) },
+                                        modifier = Modifier.testTag("peer_safety_number_copy")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = strings.copy,
+                                            tint = txtSec,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = profile.safetyNumber,
-                                    fontSize = 15.sp,
-                                    color = txtMain,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 0.5.sp,
-                                    modifier = Modifier.testTag("peer_safety_number")
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("peer_safety_number"),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    profile.safetyNumber
+                                        .split(" ")
+                                        .filter { it.isNotBlank() }
+                                        .chunked(4)
+                                        .forEach { rowGroups ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                rowGroups.forEach { group ->
+                                                    Text(
+                                                        text = group,
+                                                        modifier = Modifier.weight(1f),
+                                                        fontSize = 15.sp,
+                                                        color = txtMain,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        letterSpacing = 0.5.sp,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                if (profile.safetyNumberKeyChanged) {
+                                    Text(
+                                        text = strings.safetyNumberChanged,
+                                        fontSize = 11.sp,
+                                        color = HexWarning,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.testTag("peer_safety_number_changed")
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
                                 Text(
                                     text = strings.safetyNumberHint,
                                     fontSize = 11.sp,
                                     color = txtSec,
-                                    lineHeight = 15.sp
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.testTag("peer_safety_number_hint")
                                 )
                             }
                         }
@@ -298,12 +347,16 @@ fun PeerProfileDialog(
 
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SpotifyGreen,
+                            contentColor = HexOnAccent
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .testTag("peer_profile_close_btn")
                     ) {
-                        Text(strings.continueAction, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(strings.closeAction, color = HexOnAccent, fontWeight = FontWeight.Medium)
                     }
                 }
             }

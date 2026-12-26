@@ -27,6 +27,9 @@ val HexShardTealDim: Color @Composable get() = LocalHexPalette.current.accentDim
 val HexShardTealGlow: Color @Composable get() = LocalHexPalette.current.accentGlow
 val HexShardTealContainer: Color @Composable get() = LocalHexPalette.current.accentContainer
 val HexShardOnTealContainer: Color @Composable get() = LocalHexPalette.current.onAccentContainer
+val HexOnAccent: Color @Composable get() = LocalHexPalette.current.onAccent
+val HexUnreadBadge: Color @Composable get() = LocalHexPalette.current.unreadBadge
+val HexOnUnreadBadge: Color @Composable get() = LocalHexPalette.current.onUnreadBadge
 
 // ------------------------------------------------------------ Dark ramp
 val HexDarkBg: Color @Composable get() = LocalHexPalette.current.background

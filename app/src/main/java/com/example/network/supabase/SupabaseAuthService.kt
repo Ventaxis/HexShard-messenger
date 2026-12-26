@@ -324,9 +324,9 @@ object SupabaseAuthService {
 
             if (accessToken.isBlank()) {
                 val msg = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) {
-                    "Аккаунт создан, но требует подтверждения email. Отключите 'Confirm email' в настройках Supabase (Auth -> Providers -> Email) или подтвердите аккаунт."
+                    "Аккаунт создан, но вход пока недоступен. Попробуйте войти позже или обратитесь в поддержку."
                 } else {
-                    "Account created, but email confirmation is required before sign-in. Disable 'Confirm email' in Supabase Dashboard (Auth -> Providers -> Email)."
+                    "Account created, but sign-in is not available yet. Try again later or contact support."
                 }
                 return@withContext SignUpResult.Error(msg, isUsernameTaken = false)
             }
@@ -530,9 +530,9 @@ object SupabaseAuthService {
 
                 if (fullErr.contains("email not confirmed") || fullErr.contains("email_not_confirmed")) {
                     val msg = if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) {
-                        "Email не подтверждён в Supabase. Отключите 'Confirm email' в Supabase Dashboard (Auth -> Providers -> Email) или подтвердите аккаунт."
+                        "Вход пока недоступен: аккаунт ещё не активен. Попробуйте позже или обратитесь в поддержку."
                     } else {
-                        "Email not confirmed in Supabase. Disable 'Confirm email' in Supabase Dashboard (Auth -> Providers -> Email) or confirm your account."
+                        "Sign-in is not available yet: the account is not active. Try again later or contact support."
                     }
                     return@withContext SignInResult.Error(msg)
                 }

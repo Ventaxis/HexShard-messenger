@@ -12,11 +12,11 @@ import androidx.compose.ui.graphics.Color
 private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
     darkColorScheme(
         primary = accent,
-        onPrimary = Color.White,
+        onPrimary = onAccent,
         primaryContainer = accentContainer,
         onPrimaryContainer = onAccentContainer,
         secondary = accentHover,
-        onSecondary = Color.White,
+        onSecondary = onAccent,
         secondaryContainer = accentDim,
         onSecondaryContainer = onAccentContainer,
         tertiary = aiCyan,
@@ -40,11 +40,11 @@ private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
 } else {
     lightColorScheme(
         primary = accent,
-        onPrimary = Color.White,
+        onPrimary = onAccent,
         primaryContainer = accentContainer,
         onPrimaryContainer = onAccentContainer,
         secondary = accentHover,
-        onSecondary = Color.White,
+        onSecondary = onAccent,
         secondaryContainer = accentDim,
         onSecondaryContainer = onAccentContainer,
         tertiary = aiCyan,

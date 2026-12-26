@@ -55,6 +55,9 @@ data class HexPalette(
     val warning: Color,
     val aiPurple: Color,
     val aiCyan: Color,
+    val onAccent: Color,
+    val unreadBadge: Color,
+    val onUnreadBadge: Color,
     val isDark: Boolean
 )
 
@@ -66,7 +69,8 @@ private fun darkPalette(
     accentContainer: Color,
     onAccentContainer: Color,
     bubbleMe: Color,
-    bubbleMeBorder: Color
+    bubbleMeBorder: Color,
+    onAccent: Color = Color.White
 ) = HexPalette(
     accent = accent,
     accentLight = accentLight,
@@ -96,6 +100,9 @@ private fun darkPalette(
     warning = Color(0xFFE0A75E),
     aiPurple = Color(0xFF8C7BE0),
     aiCyan = Color(0xFF5FB6D9),
+    onAccent = onAccent,
+    unreadBadge = Color(0xFF4FD08A),
+    onUnreadBadge = Color(0xFF0B1F14),
     isDark = true
 )
 
@@ -137,18 +144,22 @@ private fun lightPalette(
     warning = Color(0xFFB87514),
     aiPurple = Color(0xFF6C58D8),
     aiCyan = Color(0xFF2E8FB3),
+    onAccent = Color.White,
+    unreadBadge = Color(0xFF4FD08A),
+    onUnreadBadge = Color(0xFF0B1F14),
     isDark = false
 )
 
 private val BlueDark = darkPalette(
     accent = Color(0xFF5B8DEF), accentLight = Color(0xFF7BA6F5), accentHover = Color(0xFF6E9BF3),
     accentDim = Color(0xFF23324C), accentContainer = Color(0xFF1B2940), onAccentContainer = Color(0xFFB9CFFA),
-    bubbleMe = Color(0xFF2F4A78), bubbleMeBorder = Color(0xFF3A5A8F)
+    bubbleMe = Color(0xFF2F4A78), bubbleMeBorder = Color(0xFF3A5A8F),
+    onAccent = Color(0xFF0B1220)
 )
 private val BlueLight = lightPalette(
-    accent = Color(0xFF3F6FD1), accentLight = Color(0xFF5B8DEF), accentHover = Color(0xFF4E80E0),
+    accent = Color(0xFF3F6FD1), accentLight = Color(0xFF3F6FD1), accentHover = Color(0xFF4E80E0),
     accentDim = Color(0xFFDCE7FC), accentContainer = Color(0xFFDCE7FC), onAccentContainer = Color(0xFF1B2940),
-    bubbleMe = Color(0xFF5B8DEF), bubbleMeBorder = Color(0xFF4E80E0)
+    bubbleMe = Color(0xFF3F6FD1), bubbleMeBorder = Color(0xFF3562BC)
 )
 
 private val GraphiteDark = darkPalette(

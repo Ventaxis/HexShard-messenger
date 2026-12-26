@@ -434,6 +434,7 @@ fun SidebarPanel(
     Column(
         modifier = modifier
             .background(bg)
+            .imePadding()
             .drawBehind {
                 // Draw sleek dividing line on right of sidebar
                 drawLine(
@@ -772,6 +773,7 @@ fun SidebarPanel(
 
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatListItem(
     chat: ChatEntity,
@@ -803,9 +805,10 @@ fun ChatListItem(
     }
 
     val itemAvatarBrush = when {
-        isAiChat -> SolidColor(HexShardTeal)
+        isAiChat -> SolidColor(HexAiPurple)
         else -> SolidColor(HexShardTeal)
     }
+    val hasUnread = chat.unreadCount > 0 && !isSelected
     // Owner request: real avatars in the chat list (initials only as fallback).
     val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
     val peerAvatarUrl = peerAvatars[chat.recipientId]
@@ -815,14 +818,11 @@ fun ChatListItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { onClick() },
-                        onLongPress = { expanded = true }
-                    )
-                }
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { expanded = true }
+                )
                 .background(bg)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
                 .drawBehind {
                     if (isSelected) {
                         drawRect(
@@ -831,7 +831,9 @@ fun ChatListItem(
                             size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)
                         )
                     }
-                },
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("chat_item_${chat.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(44.dp)) {
@@ -879,14 +881,18 @@ fun ChatListItem(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = displayName,
                             color = txtMain,
-                            fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 15.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isAiChat) {
                             Spacer(modifier = Modifier.width(6.dp))
@@ -905,13 +911,14 @@ fun ChatListItem(
                         }
                         if (chat.isPinned) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = txtSec, modifier = Modifier.size(12.dp).graphicsLayer(rotationZ = 45f))
+                            Icon(Icons.Default.PushPin, contentDescription = strings.pinnedLabel, tint = txtSec, modifier = Modifier.size(12.dp).graphicsLayer(rotationZ = 45f))
                         }
                     }
                     Text(
                         text = chat.time,
                         color = txtSec,
-                        fontSize = 10.sp
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(start = 8.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -936,25 +943,30 @@ fun ChatListItem(
                     ) {
                         Text(
                             text = displayPreview,
-                            color = if (chat.unreadCount > 0) txtMain else txtSec,
+                            color = if (hasUnread) txtMain else txtSec,
                             fontSize = 13.sp,
-                            fontWeight = if (chat.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
+                            fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (chat.unreadCount > 0 && !isSelected) {
+                        if (hasUnread) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SpotifyGreen
+                                color = HexUnreadBadge
                             ) {
                                 Text(
                                     text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
-                                    color = Color.White,
+                                    color = HexOnUnreadBadge,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .widthIn(min = 20.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("chat_unread_badge_${chat.id}")
                                 )
                             }
                         }
@@ -978,56 +990,56 @@ fun ChatListItem(
             )
             if (!isSelfChat && !isAiChat) {
                 DropdownMenuItem(
-                    text = { Text(strings.deleteForMe, color = Color.Red) },
+                    text = { Text(strings.deleteForMe, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDeleteConversation(chat.id, "me")
                     },
-                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = HexDanger) }
                 )
                 DropdownMenuItem(
-                    text = { Text(strings.deleteForBoth, color = Color.Red) },
+                    text = { Text(strings.deleteForBoth, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDeleteConversation(chat.id, "both")
                     },
-                    leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = HexDanger) }
                 )
                 DropdownMenuItem(
-                    text = { Text(strings.clearMessages, color = Color.Red) },
+                    text = { Text(strings.clearMessages, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDeleteConversation(chat.id, "clear")
                     },
-                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = HexDanger) }
                 )
             } else if (!isAiChat && !isSelfChat) {
                 // Regular chat: delete the chat or clear its messages.
                 DropdownMenuItem(
-                    text = { Text(strings.deleteChat, color = Color.Red) },
+                    text = { Text(strings.deleteChat, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDelete()
                     },
-                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = HexDanger) }
                 )
                 DropdownMenuItem(
-                    text = { Text(strings.clearMessages, color = Color.Red) },
+                    text = { Text(strings.clearMessages, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDeleteConversation(chat.id, "clear")
                     },
-                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = HexDanger) }
                 )
             } else {
                 // AI chat and Saved Messages: clearing messages is fine, deleting the chat is not.
                 DropdownMenuItem(
-                    text = { Text(strings.clearMessages, color = Color.Red) },
+                    text = { Text(strings.clearMessages, color = HexDanger) },
                     onClick = {
                         expanded = false
                         onDeleteConversation(chat.id, "clear")
                     },
-                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = Color.Red) }
+                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = HexDanger) }
                 )
             }
         }
@@ -3005,6 +3017,7 @@ fun InputBarLayout(
                             fontSize = 14.sp,
                             fontFamily = OnestFamily
                         ),
+                        cursorBrush = SolidColor(HexShardTeal),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Send
