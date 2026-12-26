@@ -136,6 +136,17 @@ open class ChatRepository(
         if (accountId.isNotBlank()) chatDao.clearUnreadCount(chatId, accountId)
     }
 
+    /**
+     * Name of the newest unread chat for the current account, read from the
+     * encrypted local database only. Content-free FCM pings (kind only) use it
+     * to title the notification without sending any name through Firebase.
+     */
+    open suspend fun getLatestUnreadChatName(): String? = withContext(Dispatchers.IO) {
+        val accountId = getCurrentUserId()
+        if (accountId.isBlank()) return@withContext null
+        chatDao.getLatestUnreadChat(accountId)?.name?.takeIf { it.isNotBlank() }
+    }
+
     open suspend fun editMessage(messageId: Int, newText: String) =
         messageRepository.editMessage(messageId, newText)
 

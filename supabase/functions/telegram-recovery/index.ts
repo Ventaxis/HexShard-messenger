@@ -11,6 +11,134 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
+
+function jsonResponse(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+// The username-triggered request must not be an account-existence oracle:
+// every outcome for a well-formed username (unknown account, no Telegram link,
+// rate-limited, ticket sent, transient DB/bot error) returns this identical
+// response. Only the linked chat learns from Telegram that a code was issued.
+function recoveryRequestedResponse(): Response {
+  return jsonResponse(200, { requested: true });
+}
+
+/**
+ * Username-triggered recovery request used by the app's "Forgot password?"
+ * flow. Looks up the linked Telegram chat for the username and sends the same
+ * single-use 10-minute bearer ticket the bot's /recover command mints. The
+ * account is never named back to the caller and all outcomes are uniform.
+ */
+async function handleTicketRequest(
+  supabase: ReturnType<typeof getServiceClient>,
+  rawUsername: string,
+): Promise<Response> {
+  if (!USERNAME_RE.test(rawUsername)) {
+    return jsonResponse(400, { error: "Invalid username format" });
+  }
+
+  const botToken = (
+    Deno.env.get("TELEGRAM_BOT_TOKEN") ||
+    Deno.env.get("BOT_TOKEN") ||
+    Deno.env.get("HEXSHARD_TELEGRAM_BOT_TOKEN")
+  )?.trim();
+  if (!botToken) {
+    // Uniform failure for every username: no existence signal.
+    console.error("Telegram bot token is not configured for recovery requests");
+    return jsonResponse(503, { error: "Recovery service is temporarily unavailable" });
+  }
+
+  try {
+    const normalized = rawUsername.toLowerCase();
+    const { data: profile, error: profileErr } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("normalized_username", normalized)
+      .maybeSingle();
+    if (profileErr || !profile?.id) {
+      return recoveryRequestedResponse();
+    }
+
+    const { data: link, error: linkErr } = await supabase
+      .from("telegram_links")
+      .select("telegram_user_id")
+      .eq("account_id", profile.id)
+      .eq("verified", true)
+      .maybeSingle();
+    if (linkErr || !link?.telegram_user_id) {
+      return recoveryRequestedResponse();
+    }
+    const telegramUserId = link.telegram_user_id;
+
+    // Same durable mint rate limit as the bot's /recover command.
+    const windowStart = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { count: minted, error: countErr } = await supabase
+      .from("account_recovery_tickets")
+      .select("*", { count: "exact", head: true })
+      .eq("telegram_user_id", telegramUserId)
+      .gt("created_at", windowStart);
+    if (countErr || (minted ?? 0) >= 3) {
+      return recoveryRequestedResponse();
+    }
+
+    // Invalidate prior unused tickets, then mint a fresh single-use one.
+    await supabase
+      .from("account_recovery_tickets")
+      .update({ is_used: true })
+      .eq("telegram_user_id", telegramUserId)
+      .eq("is_used", false);
+
+    const ticketBytes = new Uint8Array(24);
+    crypto.getRandomValues(ticketBytes);
+    const ticketId = Array.from(ticketBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const ticketHash = await sha256Hex(ticketId);
+    const ticketExpires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const { error: ticketErr } = await supabase.from("account_recovery_tickets").insert({
+      // ticket_id is only a non-secret row identifier; the bearer exists only as hash.
+      ticket_id: crypto.randomUUID(),
+      account_id: profile.id,
+      telegram_user_id: telegramUserId,
+      ticket_hash: ticketHash,
+      is_used: false,
+      expires_at: ticketExpires,
+    });
+    if (ticketErr) {
+      console.error("Failed to mint recovery ticket for request");
+      return recoveryRequestedResponse();
+    }
+
+    try {
+      const tgResp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: telegramUserId,
+          text: "🔑 <b>Восстановление пароля HexShard</b>\n\n" +
+            `Код: <code>${ticketId}</code>\n` +
+            "Действителен 10 минут и одноразовый. Введите его в HexShard на экране входа и задайте новый пароль.\n" +
+            "<i>Single-use password reset code. Never share it with anyone.</i>",
+          parse_mode: "HTML",
+        }),
+      });
+      if (!tgResp.ok) {
+        console.warn("Telegram sendMessage failed for recovery request:", tgResp.status);
+      }
+      tgResp.body?.cancel().catch(() => {});
+    } catch (_e) {
+      console.error("Telegram sendMessage error for recovery request");
+    }
+  } catch (_e) {
+    // Any unexpected error stays indistinguishable from "not sent".
+    console.error("telegram-recovery request mode error");
+  }
+  return recoveryRequestedResponse();
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -32,6 +160,16 @@ export async function handler(req: Request): Promise<Response> {
     const code = payload?.code?.toString().trim();
 
     const supabase = getServiceClient();
+
+    // Username-triggered recovery request (P1-5): the app's "Forgot password?"
+    // flow asks the server to send a single-use ticket to the linked Telegram
+    // chat. Existing ticket/challenge verification branches below are untouched.
+    const username = typeof payload?.username === "string"
+      ? payload.username.trim().replace(/^@+/, "")
+      : "";
+    if (!ticketId && !challengeId && !code && username) {
+      return await handleTicketRequest(supabase, username);
+    }
 
     if (ticketId) {
       // S-7: recovery-ticket flow — consumes a one-time bearer ticket minted by the bot's

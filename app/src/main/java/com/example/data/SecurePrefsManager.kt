@@ -9,6 +9,11 @@ import timber.log.Timber
 
 object SecurePrefsManager {
     private const val PREFS_FILE = "hexshard_user_secure_prefs"
+    private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+    private const val KEY_APP_LOCK_BIOMETRIC = "app_lock_biometric_enabled"
+    private const val KEY_APP_LOCK_PIN_SALT = "app_lock_pin_salt"
+    private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
+    private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots_enabled"
     @Volatile
     private var cachedPrefs: SharedPreferences? = null
 
@@ -469,6 +474,75 @@ object SecurePrefsManager {
 
     fun setInAppSoundsEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("in_app_sounds_enabled", enabled).apply()
+    }
+
+    // ---- Privacy shield: app lock (S-1) & screenshot protection (P2-4) ----
+
+    fun isAppLockEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_APP_LOCK_ENABLED, false)
+    }
+
+    fun setAppLockEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_APP_LOCK_ENABLED, enabled).apply()
+    }
+
+    fun isAppLockBiometricEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_APP_LOCK_BIOMETRIC, true)
+    }
+
+    fun setAppLockBiometricEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_APP_LOCK_BIOMETRIC, enabled).apply()
+    }
+
+    /** Base64-encoded random salt for the PIN hash; null when no PIN is set. */
+    fun getAppLockPinSalt(context: Context): String? {
+        return getPrefs(context).getString(KEY_APP_LOCK_PIN_SALT, null)?.takeIf { it.isNotBlank() }
+    }
+
+    /** Base64-encoded PBKDF2-HMAC-SHA256 hash of the PIN; null when no PIN is set. */
+    fun getAppLockPinHash(context: Context): String? {
+        return getPrefs(context).getString(KEY_APP_LOCK_PIN_HASH, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun hasAppLockPin(context: Context): Boolean {
+        return getAppLockPinSalt(context) != null && getAppLockPinHash(context) != null
+    }
+
+    /**
+     * Persists only the salt and the derived hash (never the plaintext PIN)
+     * and enables the lock. Uses commit() so the lock cannot be lost on kill.
+     */
+    fun setAppLockPin(context: Context, saltBase64: String, hashBase64: String) {
+        getPrefs(context).edit()
+            .putString(KEY_APP_LOCK_PIN_SALT, saltBase64)
+            .putString(KEY_APP_LOCK_PIN_HASH, hashBase64)
+            .putBoolean(KEY_APP_LOCK_ENABLED, true)
+            .commit()
+    }
+
+    /**
+     * Removes the PIN hash/salt, biometric preference and disables app lock.
+     * Call on logout / account deletion (SettingsScreen already does this).
+     */
+    fun clearAppLock(context: Context) {
+        try {
+            getPrefs(context).edit()
+                .remove(KEY_APP_LOCK_PIN_SALT)
+                .remove(KEY_APP_LOCK_PIN_HASH)
+                .remove(KEY_APP_LOCK_ENABLED)
+                .remove(KEY_APP_LOCK_BIOMETRIC)
+                .commit()
+        } catch (e: Exception) {
+            Timber.w(e, "Error clearing app lock preferences")
+        }
+    }
+
+    fun isBlockScreenshotsEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_BLOCK_SCREENSHOTS, false)
+    }
+
+    fun setBlockScreenshotsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_BLOCK_SCREENSHOTS, enabled).apply()
     }
 
     fun getSelectedAiPersona(context: Context, accountId: String): String {

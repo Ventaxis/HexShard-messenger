@@ -19,6 +19,7 @@ class FakeChatDao : ChatDao {
     override suspend fun getHexagonChat(accountId: String): ChatEntity? = null
     override suspend fun getAllAiChats(accountId: String): List<ChatEntity> = emptyList()
     override suspend fun getAllChatsListForAccount(accountId: String): List<ChatEntity> = emptyList()
+    override suspend fun getLatestUnreadChat(accountId: String): ChatEntity? = null
     override suspend fun getChatById(id: Int, accountId: String): ChatEntity? = null
     override suspend fun getChatByConversationId(conversationId: String, accountId: String): ChatEntity? = null
     override suspend fun getChatByRecipientId(recipientId: String, accountId: String): ChatEntity? = null

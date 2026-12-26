@@ -176,6 +176,13 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE accountId = :accountId ORDER BY isPinned DESC, timestamp DESC")
     suspend fun getAllChatsListForAccount(accountId: String): List<ChatEntity>
 
+    /**
+     * Newest unread chat for the signed-in account. Used to title a content-free
+     * FCM ping locally (FCM no longer carries the sender name).
+     */
+    @Query("SELECT * FROM chats WHERE accountId = :accountId AND unreadCount > 0 ORDER BY timestamp DESC, id DESC LIMIT 1")
+    suspend fun getLatestUnreadChat(accountId: String): ChatEntity?
+
     @Query("SELECT * FROM chats WHERE id = :id AND accountId = :accountId LIMIT 1")
     suspend fun getChatById(id: Int, accountId: String): ChatEntity?
 

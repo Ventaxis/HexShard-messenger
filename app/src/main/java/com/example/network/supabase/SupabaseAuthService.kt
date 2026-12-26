@@ -53,6 +53,16 @@ sealed class PasswordChangeResult {
     data class Error(val message: String) : PasswordChangeResult()
 }
 
+sealed class PasswordResetRequestResult {
+    object Success : PasswordResetRequestResult()
+    data class Error(val message: String) : PasswordResetRequestResult()
+}
+
+sealed class PasswordResetResult {
+    object Success : PasswordResetResult()
+    data class Error(val message: String) : PasswordResetResult()
+}
+
 sealed class DeleteAccountResult {
     data class Success(val accountId: String) : DeleteAccountResult()
     data class Error(val message: String) : DeleteAccountResult()
@@ -134,6 +144,228 @@ object SupabaseAuthService {
             }
         } catch (_: Exception) {
             PasswordChangeResult.Error("Нет соединения с сервером. Проверьте интернет.")
+        }
+    }
+
+    private fun localizedAuthText(ru: String, en: String): String =
+        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) ru else en
+
+    /**
+     * Asks telegram-recovery to send a single-use recovery ticket to the account's
+     * linked Telegram chat ("Forgot password?" flow). Unauthenticated by design: the
+     * ticket delivered to Telegram is the credential. The server answers uniformly
+     * so this cannot be used to probe whether a username exists or has Telegram linked.
+     * Neither the username nor the response body is logged.
+     */
+    suspend fun requestPasswordReset(username: String, context: Context): PasswordResetRequestResult = withContext(Dispatchers.IO) {
+        val cleanUsername = username.trim().removePrefix("@").filterNot { it.isWhitespace() }
+        if (cleanUsername.isBlank()) {
+            return@withContext PasswordResetRequestResult.Error(
+                localizedAuthText("Введите имя пользователя", "Enter your username")
+            )
+        }
+        if (validateUsername(cleanUsername) != null) {
+            return@withContext PasswordResetRequestResult.Error(
+                localizedAuthText(
+                    "Имя пользователя: 3–32 символа, латиница, цифры и _",
+                    "Username must be 3–32 characters: Latin letters, digits and _"
+                )
+            )
+        }
+        val baseUrl = SupabaseConfig.getBaseUrl()
+        val anonKey = SupabaseConfig.getAnonKey(context)
+        if (anonKey.isBlank() || anonKey.contains("placeholder", ignoreCase = true)) {
+            return@withContext PasswordResetRequestResult.Error(
+                localizedAuthText(
+                    "Приложение не сконфигурировано. Пересоберите APK с SUPABASE_ANON_KEY.",
+                    "Application is not configured. Please rebuild APK with SUPABASE_ANON_KEY."
+                )
+            )
+        }
+        try {
+            val payload = JSONObject().put("username", cleanUsername).toString()
+            val request = SupabaseHttp.jsonRequest(
+                "$baseUrl/functions/v1/telegram-recovery",
+                null,
+                anonKey,
+                "POST",
+                payload
+            ).build()
+            val response = SupabaseHttp.client.newCall(request).execute()
+            val httpCode = response.code
+            val ok = response.isSuccessful
+            response.close()
+            when {
+                ok -> PasswordResetRequestResult.Success
+                httpCode == 400 -> PasswordResetRequestResult.Error(
+                    localizedAuthText(
+                        "Проверьте имя пользователя и попробуйте снова.",
+                        "Check your username and try again."
+                    )
+                )
+                httpCode == 429 -> PasswordResetRequestResult.Error(
+                    localizedAuthText(
+                        "Слишком много запросов. Подождите несколько минут и попробуйте снова.",
+                        "Too many requests. Please wait a few minutes and try again."
+                    )
+                )
+                httpCode == 503 -> PasswordResetRequestResult.Error(
+                    localizedAuthText(
+                        "Сервис восстановления временно недоступен. Попробуйте позже.",
+                        "Recovery service is temporarily unavailable. Please try again later."
+                    )
+                )
+                else -> PasswordResetRequestResult.Error(
+                    localizedAuthText(
+                        "Не удалось отправить код. Попробуйте позже.",
+                        "Could not send the code. Please try again later."
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            PasswordResetRequestResult.Error(
+                localizedAuthText(
+                    "Нет соединения с сервером. Проверьте интернет.",
+                    "Unable to connect to the server. Please check your internet connection."
+                )
+            )
+        }
+    }
+
+    /**
+     * Changes the password using a single-use Telegram recovery ticket. Only stable
+     * server error codes are mapped to friendly localized text; raw server bodies
+     * and the password/ticket are never surfaced or logged.
+     */
+    suspend fun resetPassword(
+        username: String,
+        ticketCode: String,
+        newPassword: String,
+        context: Context
+    ): PasswordResetResult = withContext(Dispatchers.IO) {
+        val cleanUsername = username.trim().removePrefix("@").filterNot { it.isWhitespace() }
+        if (cleanUsername.isBlank()) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText("Введите имя пользователя", "Enter your username")
+            )
+        }
+        if (validateUsername(cleanUsername) != null) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText(
+                    "Имя пользователя: 3–32 символа, латиница, цифры и _",
+                    "Username must be 3–32 characters: Latin letters, digits and _"
+                )
+            )
+        }
+        if (validatePassword(newPassword) != null) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText("Пароль должен быть не менее 8 символов", "Password must be at least 8 characters")
+            )
+        }
+        if (newPassword.length > 128) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText("Пароль слишком длинный (максимум 128 символов)", "Password is too long (max 128 characters)")
+            )
+        }
+        val cleanTicket = ticketCode.trim().lowercase(java.util.Locale.ROOT)
+        if (!cleanTicket.matches(Regex("^[a-f0-9]{24,64}$"))) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText(
+                    "Неверный формат кода. Вставьте код из Telegram целиком.",
+                    "Invalid code format. Paste the complete code from Telegram."
+                )
+            )
+        }
+        val baseUrl = SupabaseConfig.getBaseUrl()
+        val anonKey = SupabaseConfig.getAnonKey(context)
+        if (anonKey.isBlank() || anonKey.contains("placeholder", ignoreCase = true)) {
+            return@withContext PasswordResetResult.Error(
+                localizedAuthText(
+                    "Приложение не сконфигурировано. Пересоберите APK с SUPABASE_ANON_KEY.",
+                    "Application is not configured. Please rebuild APK with SUPABASE_ANON_KEY."
+                )
+            )
+        }
+        try {
+            val payload = JSONObject().apply {
+                put("ticket_id", cleanTicket)
+                put("username", cleanUsername)
+                put("new_password", newPassword)
+            }.toString()
+            val request = SupabaseHttp.jsonRequest(
+                "$baseUrl/functions/v1/reset-password",
+                null,
+                anonKey,
+                "POST",
+                payload
+            ).build()
+            val response = SupabaseHttp.client.newCall(request).execute()
+            val httpCode = response.code
+            val ok = response.isSuccessful
+            val body = response.body?.string().orEmpty()
+            response.close()
+            if (ok) return@withContext PasswordResetResult.Success
+
+            val errorCode = try {
+                JSONObject(body).optString("error")
+            } catch (_: Exception) { "" }
+            val message = when (httpCode) {
+                400 -> when (errorCode) {
+                    "ticket_used" -> localizedAuthText(
+                        "Этот код уже использован. Запросите новый код в Telegram.",
+                        "This code has already been used. Request a new code in Telegram."
+                    )
+                    "ticket_expired" -> localizedAuthText(
+                        "Срок действия кода истёк (10 минут). Запросите новый код в Telegram.",
+                        "This code has expired (10 minutes). Request a new code in Telegram."
+                    )
+                    "username_mismatch" -> localizedAuthText(
+                        "Код не подходит к этому имени пользователя. Проверьте имя или запросите новый код.",
+                        "This code does not match this username. Check the username or request a new code."
+                    )
+                    "invalid_password" -> localizedAuthText(
+                        "Пароль должен быть от 8 до 128 символов",
+                        "Password must be 8–128 characters"
+                    )
+                    "invalid_username" -> localizedAuthText(
+                        "Имя пользователя: 3–32 символа, латиница, цифры и _",
+                        "Username must be 3–32 characters: Latin letters, digits and _"
+                    )
+                    "invalid_ticket_format" -> localizedAuthText(
+                        "Неверный формат кода. Вставьте код из Telegram целиком.",
+                        "Invalid code format. Paste the complete code from Telegram."
+                    )
+                    else -> localizedAuthText(
+                        "Не удалось сменить пароль. Проверьте данные и попробуйте снова.",
+                        "Could not change the password. Check your details and try again."
+                    )
+                }
+                401 -> localizedAuthText("Введите код из Telegram", "Enter the code from Telegram")
+                403 -> localizedAuthText(
+                    "К этому аккаунту не привязан Telegram — восстановление пароля через бота недоступно.",
+                    "This account is not linked to Telegram — password recovery via the bot is unavailable."
+                )
+                404 -> localizedAuthText(
+                    "Код не найден. Проверьте код из Telegram или запросите новый.",
+                    "Code not found. Check the code from Telegram or request a new one."
+                )
+                429 -> localizedAuthText(
+                    "Слишком много попыток. Подождите несколько минут и попробуйте снова.",
+                    "Too many attempts. Please wait a few minutes and try again."
+                )
+                else -> localizedAuthText(
+                    "Сервис восстановления временно недоступен. Попробуйте позже.",
+                    "Recovery service is temporarily unavailable. Please try again later."
+                )
+            }
+            PasswordResetResult.Error(message)
+        } catch (_: Exception) {
+            PasswordResetResult.Error(
+                localizedAuthText(
+                    "Нет соединения с сервером. Проверьте интернет.",
+                    "Unable to connect to the server. Please check your internet connection."
+                )
+            )
         }
     }
 

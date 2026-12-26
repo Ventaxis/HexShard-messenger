@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -129,7 +130,12 @@ object PushManager {
         }
     }
 
-    /** Fire-and-forget content-free ping to the recipient via send-push. */
+    /**
+     * Fire-and-forget content-free ping to the recipient via send-push. The
+     * server forwards only `kind` to FCM; `fromName` is retained for call-site
+     * compatibility and is never included in the request payload.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun sendPing(context: Context, recipientUid: String, kind: String, fromName: String) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
@@ -140,7 +146,6 @@ object PushManager {
             val payload = JSONObject()
                 .put("recipient", recipientUid)
                 .put("kind", kind)
-                .put("from", fromName)
             val request = Request.Builder()
                 .url("$baseUrl/functions/v1/send-push")
                 .header("apikey", anonKey)
@@ -196,37 +201,54 @@ class HexShardMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
-        val kind = data["kind"] ?: "message"
-        val fromName = data["fromName"].orEmpty().ifBlank { "HexShard" }
+        val kind = if (data["kind"] == "call") "call" else "message"
         val context = applicationContext
-        // A push addressed to a previous account on this device must not ring or
-        // show contact names after an account switch.
-        val targetUid = data["recipient"].orEmpty()
         val currentUid = SecurePrefsManager.getUserId(context)
-        if (targetUid.isNotBlank() && currentUid.isNotBlank() && targetUid != currentUid) return
+        // No signed-in account: there is nothing legitimate to notify, and this
+        // also drops any stale ping left over from a previous account.
+        if (currentUid.isBlank()) return
         // Wake the sync pass: a data-only ping should pull the waiting message even
         // if the process was alive with a dead WebSocket.
+        val repo = (application as? com.example.HexShardApplication)?.chatRepository
         try {
-            (application as? com.example.HexShardApplication)?.chatRepository?.refreshAccount()
+            repo?.refreshAccount()
         } catch (_: Exception) { /* best-effort */ }
         // Respect both the in-app toggle and the Android 13+ runtime permission.
         if (!SecurePrefsManager.isNotificationsEnabled(context)) return
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         PushManager.ensureChannels(context)
-        if (kind == "call") {
-            PushManager.showLocalNotification(
-                context, PushManager.CHANNEL_CALL,
-                if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
-                    "Входящий звонок" else "Incoming call",
-                fromName
-            )
-        } else {
-            PushManager.showLocalNotification(
-                context, PushManager.CHANNEL_MESSAGE,
-                fromName,
-                if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
-                    "Новое сообщение" else "New message"
-            )
+        // S-10: FCM carries only `kind` (no sender name/UID or recipient UUID).
+        // Resolve a friendly title from the current account's encrypted local DB;
+        // if nothing unread is there yet, show a generic, content-free title.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            val foundName = try {
+                withTimeoutOrNull(1500L) { repo?.getLatestUnreadChatName() }
+            } catch (e: Exception) {
+                Timber.w(e, "Unread chat lookup for push title failed")
+                null
+            }
+            val chatName = foundName?.takeIf { it.isNotBlank() }
+            val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
+            if (kind == "call") {
+                PushManager.showLocalNotification(
+                    context, PushManager.CHANNEL_CALL,
+                    if (isRu) "Входящий звонок" else "Incoming call",
+                    chatName ?: "HexShard"
+                )
+            } else if (chatName != null) {
+                PushManager.showLocalNotification(
+                    context, PushManager.CHANNEL_MESSAGE,
+                    chatName,
+                    if (isRu) "Новое сообщение" else "New message"
+                )
+            } else {
+                PushManager.showLocalNotification(
+                    context, PushManager.CHANNEL_MESSAGE,
+                    if (isRu) "Новое сообщение" else "New message",
+                    "HexShard"
+                )
+            }
         }
     }
 }

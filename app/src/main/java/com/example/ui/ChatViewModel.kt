@@ -7,6 +7,8 @@ import com.example.data.database.ChatRepository
 import com.example.data.database.MessageEntity
 import com.example.data.database.isAiAssistant
 import com.example.data.database.isSavedMessages
+import com.example.data.repository.ModerationError
+import com.example.data.repository.ModerationRepository
 import com.example.network.AiModelOption
 import com.example.network.AiResult
 import com.example.network.AiAssistantService
@@ -59,6 +61,7 @@ class ChatViewModel @Inject constructor(
 
     private companion object {
         const val MESSAGE_PAGE_SIZE = 50
+        private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     }
 
     /**
@@ -141,6 +144,18 @@ class ChatViewModel @Inject constructor(
     private val _viewingPeerProfile = MutableStateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?>(null)
     val viewingPeerProfile: StateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?> = _viewingPeerProfile.asStateFlow()
 
+    // Block/report state for the peer profile currently on screen.
+    // null = unknown (profile just opened / no toggle yet), true = blocked by me.
+    private val _peerBlocked = MutableStateFlow<Boolean?>(null)
+    val peerBlocked: StateFlow<Boolean?> = _peerBlocked.asStateFlow()
+
+    private val _moderationBusy = MutableStateFlow(false)
+    val moderationBusy: StateFlow<Boolean> = _moderationBusy.asStateFlow()
+
+    private val moderationRepository by lazy {
+        ModerationRepository(repository.context)
+    }
+
     /** Real avatar URLs for peers, shown in chat list, header and overlay. */
     val peerAvatars = com.example.data.PeerAvatarStore.urls
 
@@ -190,6 +205,7 @@ class ChatViewModel @Inject constructor(
 
     fun openPeerProfile(chat: ChatEntity) {
         if (chat.isSavedMessages || chat.isAiAssistant) return
+        _peerBlocked.value = null
         viewModelScope.launch {
             val peerId = chat.recipientId.ifBlank { chat.name }
             val profile = repository.fetchPeerProfile(peerId)
@@ -271,7 +287,140 @@ class ChatViewModel @Inject constructor(
 
     fun dismissPeerProfile() {
         _viewingPeerProfile.value = null
+        _peerBlocked.value = null
     }
+
+    /**
+     * Blocks the peer identified by [userId] (a profile UUID) for the signed-in user.
+     * Updates [peerBlocked] and confirms via toast.
+     */
+    fun blockPeer(userId: String) {
+        val target = userId.trim()
+        val isRussian = isRussianUi()
+        viewModelScope.launch { runBlockAction(target, isRussian) }
+    }
+
+    /** Unblocks the peer identified by [userId]. */
+    fun unblockPeer(userId: String) {
+        val target = userId.trim()
+        val isRussian = isRussianUi()
+        viewModelScope.launch { runUnblockAction(target, isRussian) }
+    }
+
+    /**
+     * Block/unblock toggle for the peer profile opened from [chat].
+     * Legacy chats that still carry a username in recipientId are resolved to a UUID first.
+     */
+    fun toggleBlockPeer(chat: ChatEntity) {
+        if (chat.isSavedMessages || chat.isAiAssistant) return
+        val isRussian = isRussianUi()
+        viewModelScope.launch {
+            if (_moderationBusy.value) return@launch
+            val peerId = resolveModerationPeerId(chat)
+            if (peerId == null) {
+                emitToast(if (isRussian) "Не удалось определить пользователя" else "Could not identify user")
+                return@launch
+            }
+            if (_peerBlocked.value == true) {
+                runUnblockAction(peerId, isRussian)
+            } else {
+                runBlockAction(peerId, isRussian)
+            }
+        }
+    }
+
+    /** Sends a report for [userId] with a whitelisted [reason] code and optional [details]. */
+    fun reportPeer(userId: String, reason: String, details: String) {
+        val target = userId.trim()
+        val cleanReason = reason.trim()
+        val cleanDetails = details.trim()
+        val isRussian = isRussianUi()
+        viewModelScope.launch {
+            performModerationAction(
+                isRussian = isRussian,
+                action = { moderationRepository.reportUser(target, cleanReason, cleanDetails) },
+                onSuccess = { emitToast(if (isRussian) "Жалоба отправлена" else "Report sent") }
+            )
+        }
+    }
+
+    private suspend fun resolveModerationPeerId(chat: ChatEntity): String? {
+        val candidate = chat.recipientId.ifBlank { chat.name }.trim().removePrefix("@")
+        if (UUID_REGEX.matches(candidate)) return candidate
+        // Older chats stored a username/display name in recipientId — resolve it to a UUID.
+        return resolvePeerProfile(chat)?.id?.takeIf { UUID_REGEX.matches(it) }
+    }
+
+    private suspend fun runBlockAction(peerId: String, isRussian: Boolean) {
+        performModerationAction(
+            isRussian = isRussian,
+            action = { moderationRepository.blockUser(peerId) },
+            onSuccess = {
+                _peerBlocked.value = true
+                emitToast(if (isRussian) "Пользователь заблокирован" else "User blocked")
+            }
+        )
+    }
+
+    private suspend fun runUnblockAction(peerId: String, isRussian: Boolean) {
+        performModerationAction(
+            isRussian = isRussian,
+            action = { moderationRepository.unblockUser(peerId) },
+            onSuccess = {
+                _peerBlocked.value = false
+                emitToast(if (isRussian) "Пользователь разблокирован" else "User unblocked")
+            }
+        )
+    }
+
+    private suspend fun performModerationAction(
+        isRussian: Boolean,
+        action: suspend () -> Result<Unit>,
+        onSuccess: () -> Unit
+    ) {
+        if (_moderationBusy.value) return
+        _moderationBusy.value = true
+        try {
+            action().fold(
+                onSuccess = { onSuccess() },
+                onFailure = { error ->
+                    if (error is CancellationException) throw error
+                    emitToast(moderationErrorMessage(error, isRussian))
+                }
+            )
+        } finally {
+            _moderationBusy.value = false
+        }
+    }
+
+    private fun moderationErrorMessage(error: Throwable, isRussian: Boolean): String = when (error) {
+        is ModerationError.InvalidUserId ->
+            if (isRussian) "Некорректный пользователь" else "Invalid user"
+        is ModerationError.InvalidTarget ->
+            if (isRussian) "Это действие недоступно для этого пользователя"
+            else "This action isn't available for this user"
+        is ModerationError.InvalidReason ->
+            if (isRussian) "Выберите причину жалобы" else "Choose a reason for the report"
+        is ModerationError.NotSignedIn ->
+            if (isRussian) "Войдите в аккаунт, чтобы продолжить" else "Sign in to continue"
+        is ModerationError.NoConnection ->
+            if (isRussian) "Нет соединения. Проверьте интернет и попробуйте снова."
+            else "No connection. Check your internet and try again."
+        is ModerationError.RateLimited ->
+            if (isRussian) "Слишком много запросов. Попробуйте позже."
+            else "Too many requests. Try again later."
+        is ModerationError.AccessDenied ->
+            if (isRussian) "Нет доступа к этому действию" else "You don't have access to this action"
+        is ModerationError.ServerUnavailable ->
+            if (isRussian) "Сервер временно недоступен. Попробуйте позже."
+            else "Server is temporarily unavailable. Try again later."
+        else ->
+            if (isRussian) "Не удалось выполнить действие. Попробуйте ещё раз."
+            else "Action failed. Please try again."
+    }
+
+    private fun isRussianUi(): Boolean =
+        LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
 
     fun dismissAiError() {
         _aiErrorState.value = null

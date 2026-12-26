@@ -61,6 +61,8 @@ import com.example.R
 import com.example.data.SecurePrefsManager
 import com.example.ui.theme.*
 import com.example.network.supabase.ChallengeVerifyResult
+import com.example.network.supabase.PasswordResetRequestResult
+import com.example.network.supabase.PasswordResetResult
 import com.example.network.supabase.SignInResult
 import com.example.network.supabase.SignUpResult
 import com.example.network.supabase.SupabaseAuthService
@@ -204,6 +206,17 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
     var recoveryError by remember { mutableStateOf<String?>(null) }
     var isRecoveringKeys by remember { mutableStateOf(false) }
     var signedInAccountId by remember { mutableStateOf("") }
+
+    // Forgot-password (Telegram recovery ticket) dialog state
+    var showPasswordResetDialog by remember { mutableStateOf(false) }
+    var passwordResetStage by remember { mutableIntStateOf(0) } // 0 = username, 1 = code + new password, 2 = done
+    var resetUsernameInput by remember { mutableStateOf("") }
+    var resetCodeInput by remember { mutableStateOf("") }
+    var resetNewPassword by remember { mutableStateOf("") }
+    var resetConfirmPassword by remember { mutableStateOf("") }
+    var resetError by remember { mutableStateOf<String?>(null) }
+    var isResettingPassword by remember { mutableStateOf(false) }
+    var showResetPassword by remember { mutableStateOf(false) }
 
     // Auto-detect existing validated user session from SessionManager
     LaunchedEffect(Unit) {
@@ -416,6 +429,95 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                 is SignInResult.Error -> {
                     isLoading = false
                     errorMessage = result.message
+                }
+            }
+        }
+    }
+
+    // Action: open the forgot-password (Telegram recovery ticket) dialog
+    fun openPasswordResetDialog() {
+        resetUsernameInput = usernameInput.trim().removePrefix("@").filterNot { it.isWhitespace() }
+        resetCodeInput = ""
+        resetNewPassword = ""
+        resetConfirmPassword = ""
+        resetError = null
+        passwordResetStage = 0
+        showResetPassword = false
+        showPasswordResetDialog = true
+    }
+
+    // Action: ask telegram-recovery to send a single-use ticket to linked Telegram
+    fun requestResetCode() {
+        if (isResettingPassword) return
+        val cleanUsername = resetUsernameInput.trim().removePrefix("@").filterNot { it.isWhitespace() }
+        if (cleanUsername.isBlank()) {
+            resetError = if (isRussian) "Введите имя пользователя" else "Enter your username"
+            return
+        }
+        if (SupabaseAuthService.validateUsername(cleanUsername) != null) {
+            resetError = if (isRussian) {
+                "Имя пользователя: 3–32 символа, латиница, цифры и _"
+            } else {
+                "Username must be 3–32 characters: Latin letters, digits and _"
+            }
+            return
+        }
+        isResettingPassword = true
+        resetError = null
+        scope.launch {
+            when (val result = SupabaseAuthService.requestPasswordReset(cleanUsername, context)) {
+                is PasswordResetRequestResult.Success -> {
+                    isResettingPassword = false
+                    resetUsernameInput = cleanUsername
+                    resetCodeInput = ""
+                    passwordResetStage = 1
+                }
+                is PasswordResetRequestResult.Error -> {
+                    isResettingPassword = false
+                    resetError = result.message
+                }
+            }
+        }
+    }
+
+    // Action: submit the Telegram code + new password to reset-password edge function
+    fun submitPasswordReset() {
+        if (isResettingPassword) return
+        val cleanUsername = resetUsernameInput.trim().removePrefix("@").filterNot { it.isWhitespace() }
+        val cleanCode = resetCodeInput.trim().lowercase()
+        if (cleanCode.isBlank()) {
+            resetError = if (isRussian) "Введите код из Telegram" else "Enter the code from Telegram"
+            return
+        }
+        if (SupabaseAuthService.validatePassword(resetNewPassword) != null) {
+            resetError = if (isRussian) "Пароль должен быть не менее 8 символов" else "Password must be at least 8 characters"
+            return
+        }
+        if (resetNewPassword.length > 128) {
+            resetError = if (isRussian) "Пароль слишком длинный (максимум 128 символов)" else "Password is too long (max 128 characters)"
+            return
+        }
+        if (resetNewPassword != resetConfirmPassword) {
+            resetError = strings.passwordMismatch
+            return
+        }
+        isResettingPassword = true
+        resetError = null
+        scope.launch {
+            when (val result = SupabaseAuthService.resetPassword(cleanUsername, cleanCode, resetNewPassword, context)) {
+                is PasswordResetResult.Success -> {
+                    isResettingPassword = false
+                    resetCodeInput = ""
+                    resetNewPassword = ""
+                    resetConfirmPassword = ""
+                    passwordResetStage = 2
+                    usernameInput = cleanUsername
+                    passwordInput = ""
+                    selectedTab = 1
+                }
+                is PasswordResetResult.Error -> {
+                    isResettingPassword = false
+                    resetError = result.message
                 }
             }
         }
@@ -771,6 +873,21 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 enabled = usernameInput.isNotBlank() && passwordInput.isNotBlank(),
                                 isLoading = isLoading
                             )
+
+                            if (selectedTab == 1) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                TextButton(
+                                    onClick = { openPasswordResetDialog() },
+                                    enabled = !isLoading
+                                ) {
+                                    Text(
+                                        text = if (isRussian) "Забыли пароль?" else "Forgot password?",
+                                        color = HexShardTeal,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(20.dp))
 
@@ -1560,6 +1677,273 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                     }
                 ) {
                     Text(if (isRussian) "Пропустить" else "Skip", color = HexTextSecondary)
+                }
+            },
+            containerColor = HexDarkSurfaceElevated
+        )
+    }
+
+    if (showPasswordResetDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isResettingPassword) {
+                    showPasswordResetDialog = false
+                    passwordResetStage = 0
+                }
+            },
+            title = {
+                Text(
+                    when (passwordResetStage) {
+                        2 -> if (isRussian) "Пароль изменён" else "Password changed"
+                        1 -> if (isRussian) "Новый пароль" else "Set a new password"
+                        else -> if (isRussian) "Восстановление пароля" else "Reset password"
+                    },
+                    fontWeight = FontWeight.Medium,
+                    color = HexTextPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (passwordResetStage) {
+                        0 -> {
+                            Text(
+                                if (isRussian) {
+                                    "Введите имя пользователя. Если аккаунт привязан к Telegram, @HexShardBot пришлёт одноразовый код на 10 минут."
+                                } else {
+                                    "Enter your username. If the account is linked to Telegram, @HexShardBot will send a single-use code valid for 10 minutes."
+                                },
+                                fontSize = 13.sp,
+                                color = HexTextSecondary
+                            )
+                            OutlinedTextField(
+                                value = resetUsernameInput,
+                                onValueChange = {
+                                    if (it.length <= 30) {
+                                        resetUsernameInput = it
+                                        resetError = null
+                                    }
+                                },
+                                label = { Text(strings.chooseUsername) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = HexTextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { requestResetCode() }),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = textFieldColors
+                            )
+                            Text(
+                                if (isRussian) {
+                                    "Восстановление пароля работает только для аккаунтов, к которым привязан Telegram. Если Telegram не привязан, восстановить пароль через бота нельзя: войдите с паролем или привяжите Telegram в Настройках."
+                                } else {
+                                    "Password recovery requires a linked Telegram account. If Telegram is not linked, recovery via the bot is unavailable: sign in with your password or link Telegram in Settings."
+                                },
+                                fontSize = 12.sp,
+                                color = HexTextSecondary,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        1 -> {
+                            Text(
+                                if (isRussian) {
+                                    "Если аккаунт @$resetUsernameInput привязан к Telegram, код уже отправлен в @HexShardBot. Введите код из Telegram и задайте новый пароль (не менее 8 символов)."
+                                } else {
+                                    "If @$resetUsernameInput is linked to Telegram, a code has been sent to @HexShardBot. Enter the code from Telegram and set a new password (at least 8 characters)."
+                                },
+                                fontSize = 13.sp,
+                                color = HexTextSecondary
+                            )
+                            OutlinedTextField(
+                                value = resetCodeInput,
+                                onValueChange = {
+                                    resetCodeInput = it.filter { ch -> ch.isLetterOrDigit() || ch == ' ' }.take(64).trim()
+                                    resetError = null
+                                },
+                                label = { Text(if (isRussian) "Код из Telegram" else "Code from Telegram") },
+                                placeholder = {
+                                    Text(
+                                        "a1b2c3…",
+                                        color = HexTextTertiary,
+                                        fontSize = 13.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = textFieldColors
+                            )
+                            OutlinedTextField(
+                                value = resetNewPassword,
+                                onValueChange = {
+                                    resetNewPassword = it
+                                    resetError = null
+                                },
+                                label = { Text(if (isRussian) "Новый пароль" else "New password") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = HexTextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { showResetPassword = !showResetPassword }) {
+                                        Icon(
+                                            imageVector = if (showResetPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = null,
+                                            tint = HexTextSecondary
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showResetPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = textFieldColors
+                            )
+                            OutlinedTextField(
+                                value = resetConfirmPassword,
+                                onValueChange = {
+                                    resetConfirmPassword = it
+                                    resetError = null
+                                },
+                                label = { Text(strings.passwordConfirmLabel) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = HexTextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                visualTransformation = if (showResetPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitPasswordReset() }),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = textFieldColors
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { requestResetCode() },
+                                    enabled = !isResettingPassword
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = HexShardTeal,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isRussian) "Отправить код ещё раз" else "Send code again",
+                                        fontSize = 12.sp,
+                                        color = HexShardTeal
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Text(
+                                if (isRussian) {
+                                    "Пароль изменён. Войдите с новым паролем."
+                                } else {
+                                    "Password changed. Sign in with your new password."
+                                },
+                                fontSize = 13.sp,
+                                color = HexTextSecondary
+                            )
+                        }
+                    }
+
+                    resetError?.let { err ->
+                        Text(text = err, color = HexDanger, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when (passwordResetStage) {
+                            0 -> requestResetCode()
+                            1 -> submitPasswordReset()
+                            else -> {
+                                showPasswordResetDialog = false
+                                passwordResetStage = 0
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal),
+                    enabled = !isResettingPassword && when (passwordResetStage) {
+                        0 -> resetUsernameInput.isNotBlank()
+                        1 -> resetCodeInput.isNotBlank() && resetNewPassword.isNotBlank() && resetConfirmPassword.isNotBlank()
+                        else -> true
+                    }
+                ) {
+                    if (isResettingPassword) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Text(
+                            when (passwordResetStage) {
+                                0 -> if (isRussian) "Получить код" else "Send code"
+                                1 -> if (isRussian) "Сменить пароль" else "Change password"
+                                else -> if (isRussian) "К входу" else "Sign in"
+                            },
+                            color = Color.White
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (!isResettingPassword) {
+                            showPasswordResetDialog = false
+                            passwordResetStage = 0
+                        }
+                    },
+                    enabled = !isResettingPassword
+                ) {
+                    Text(
+                        if (passwordResetStage == 2) {
+                            if (isRussian) "Закрыть" else "Close"
+                        } else {
+                            if (isRussian) "Отмена" else "Cancel"
+                        },
+                        color = HexTextSecondary
+                    )
                 }
             },
             containerColor = HexDarkSurfaceElevated

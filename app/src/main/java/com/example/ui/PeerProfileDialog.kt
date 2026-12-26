@@ -1,10 +1,12 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,10 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +33,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,13 +51,25 @@ import com.example.ui.theme.*
 fun PeerProfileDialog(
     profile: UserRepository.PeerProfileInfo,
     isDark: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isBlocked: Boolean = false,
+    isModerationBusy: Boolean = false,
+    onToggleBlock: (() -> Unit)? = null,
+    onReport: ((String, String) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
+    val isRussian = strings == RussianStrings
     val bg = if (isDark) DarkBgSurface else LightBgSurface
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain
     val txtSec = if (isDark) DarkTxtSec else LightTxtSec
     val cardBg = if (isDark) DarkBgActive else LightBgActive
+    val borderColor = if (isDark) DarkBorder else LightBorder
+    val danger = HexDanger
+    // Only UUID-backed peer profiles can be blocked/reported; this also hides the
+    // actions for self/AI/synthetic ids (the dialog is opened for peers only).
+    val canModerate = PeerUuidRegex.matches(profile.id)
+    var showBlockConfirm by rememberSaveable { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -343,6 +362,63 @@ fun PeerProfileDialog(
                         }
                     }
 
+                    if (canModerate && (onToggleBlock != null || onReport != null)) {
+                        if (onToggleBlock != null) {
+                            OutlinedButton(
+                                onClick = { showBlockConfirm = true },
+                                enabled = !isModerationBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (isBlocked) SpotifyGreen else danger),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (isBlocked) SpotifyGreen else danger,
+                                    disabledContentColor = txtSec
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("peer_block_btn")
+                            ) {
+                                if (isModerationBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = if (isBlocked) SpotifyGreen else danger,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text(
+                                    text = if (isBlocked) {
+                                        if (isRussian) "Разблокировать" else "Unblock"
+                                    } else {
+                                        if (isRussian) "Заблокировать" else "Block"
+                                    },
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        if (onReport != null) {
+                            OutlinedButton(
+                                onClick = { showReportDialog = true },
+                                enabled = !isModerationBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, borderColor),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = txtMain,
+                                    disabledContentColor = txtSec
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("peer_report_btn")
+                            ) {
+                                Text(
+                                    text = if (isRussian) "Пожаловаться" else "Report",
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Button(
@@ -362,6 +438,238 @@ fun PeerProfileDialog(
             }
         }
     }
+
+    if (showBlockConfirm && onToggleBlock != null) {
+        AlertDialog(
+            onDismissRequest = { showBlockConfirm = false },
+            containerColor = bg,
+            titleContentColor = txtMain,
+            textContentColor = txtSec,
+            modifier = Modifier.testTag("peer_block_confirm_dialog"),
+            title = {
+                Text(
+                    text = if (isBlocked) {
+                        if (isRussian) "Разблокировать пользователя?" else "Unblock this user?"
+                    } else {
+                        if (isRussian) "Заблокировать пользователя?" else "Block this user?"
+                    },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            text = {
+                Text(
+                    text = if (isBlocked) {
+                        if (isRussian) "Пользователь снова сможет писать вам."
+                        else "They will be able to message you again."
+                    } else {
+                        if (isRussian) "Он не сможет писать вам."
+                        else "They won't be able to message you."
+                    },
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBlockConfirm = false
+                        onToggleBlock()
+                    },
+                    modifier = Modifier.testTag("peer_block_confirm_btn")
+                ) {
+                    Text(
+                        text = if (isBlocked) {
+                            if (isRussian) "Разблокировать" else "Unblock"
+                        } else {
+                            if (isRussian) "Заблокировать" else "Block"
+                        },
+                        color = if (isBlocked) SpotifyGreen else danger,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBlockConfirm = false },
+                    modifier = Modifier.testTag("peer_block_cancel_btn")
+                ) {
+                    Text(
+                        text = if (isRussian) "Отмена" else "Cancel",
+                        color = txtSec
+                    )
+                }
+            }
+        )
+    }
+
+    if (showReportDialog && onReport != null) {
+        ReportUserDialog(
+            isRussian = isRussian,
+            isDark = isDark,
+            busy = isModerationBusy,
+            onDismiss = { showReportDialog = false },
+            onSubmit = { reason, details ->
+                showReportDialog = false
+                onReport(reason, details)
+            }
+        )
+    }
+}
+
+private val PeerUuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+@Composable
+private fun ReportUserDialog(
+    isRussian: Boolean,
+    isDark: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String, String) -> Unit
+) {
+    val bg = if (isDark) DarkBgSurface else LightBgSurface
+    val txtMain = if (isDark) DarkTxtMain else LightTxtMain
+    val txtSec = if (isDark) DarkTxtSec else LightTxtSec
+    val cardBg = if (isDark) DarkBgActive else LightBgActive
+    val borderColor = if (isDark) DarkBorder else LightBorder
+
+    var selectedReason by rememberSaveable { mutableStateOf("") }
+    var details by rememberSaveable { mutableStateOf("") }
+
+    val reasonLabels = listOf(
+        "spam" to if (isRussian) "Спам" else "Spam",
+        "abuse" to if (isRussian) "Оскорбления" else "Abuse",
+        "scam" to if (isRussian) "Мошенничество" else "Scam",
+        "impersonation" to if (isRussian) "Выдаёт себя за другого" else "Impersonation",
+        "other" to if (isRussian) "Другое" else "Other"
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = bg,
+        titleContentColor = txtMain,
+        textContentColor = txtSec,
+        modifier = Modifier.testTag("report_user_dialog"),
+        title = {
+            Text(
+                text = if (isRussian) "Пожаловаться" else "Report",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = if (isRussian) "Выберите причину" else "Choose a reason",
+                    fontSize = 12.sp,
+                    color = txtSec,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                reasonLabels.forEach { (code, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = selectedReason == code,
+                                onClick = { selectedReason = code },
+                                role = Role.RadioButton
+                            )
+                            .padding(vertical = 2.dp)
+                            .testTag("report_reason_$code"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedReason == code,
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = SpotifyGreen,
+                                unselectedColor = txtSec
+                            )
+                        )
+                        Text(
+                            text = label,
+                            color = txtMain,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { value ->
+                        if (value.length <= 500) details = value
+                    },
+                    label = {
+                        Text(
+                            text = if (isRussian) "Подробности (необязательно)" else "Details (optional)",
+                            fontSize = 12.sp
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = if (isRussian) "Опишите проблему..." else "Describe the issue...",
+                            color = txtSec.copy(alpha = 0.7f),
+                            fontSize = 13.sp
+                        )
+                    },
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = txtMain,
+                        unfocusedTextColor = txtMain,
+                        focusedContainerColor = cardBg,
+                        unfocusedContainerColor = cardBg,
+                        focusedBorderColor = SpotifyGreen,
+                        unfocusedBorderColor = borderColor,
+                        focusedLabelColor = SpotifyGreen,
+                        unfocusedLabelColor = txtSec,
+                        cursorColor = SpotifyGreen
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("report_details_input")
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${details.length}/500",
+                    color = txtSec,
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val reason = selectedReason
+                    if (reason.isNotBlank()) onSubmit(reason, details.trim())
+                },
+                enabled = selectedReason.isNotBlank() && !busy,
+                modifier = Modifier.testTag("report_submit_btn")
+            ) {
+                Text(
+                    text = if (isRussian) "Отправить" else "Send",
+                    color = if (selectedReason.isNotBlank() && !busy) SpotifyGreen else txtSec,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("report_cancel_btn")
+            ) {
+                Text(
+                    text = if (isRussian) "Отмена" else "Cancel",
+                    color = txtSec
+                )
+            }
+        }
+    )
 }
 
 @Composable

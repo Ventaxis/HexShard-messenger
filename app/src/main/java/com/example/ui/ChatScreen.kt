@@ -46,6 +46,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.example.ui.theme.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
@@ -196,8 +203,21 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
             val selectedAiModel by viewModel.selectedAiModel.collectAsStateWithLifecycle()
             val aiErrorState by viewModel.aiErrorState.collectAsStateWithLifecycle()
             val viewingPeerProfile by viewModel.viewingPeerProfile.collectAsStateWithLifecycle()
+            val peerBlocked by viewModel.peerBlocked.collectAsStateWithLifecycle()
+            val moderationBusy by viewModel.moderationBusy.collectAsStateWithLifecycle()
             viewingPeerProfile?.let { profile ->
-                PeerProfileDialog(profile = profile, isDark = isDark, onDismiss = { viewModel.dismissPeerProfile() })
+                PeerProfileDialog(
+                    profile = profile,
+                    isDark = isDark,
+                    onDismiss = { viewModel.dismissPeerProfile() },
+                    isBlocked = peerBlocked == true,
+                    isModerationBusy = moderationBusy,
+                    onToggleBlock = {
+                        if (peerBlocked == true) viewModel.unblockPeer(profile.id)
+                        else viewModel.blockPeer(profile.id)
+                    },
+                    onReport = { reason, details -> viewModel.reportPeer(profile.id, reason, details) }
+                )
             }
 
             if (isWide) {
@@ -430,6 +450,8 @@ fun SidebarPanel(
     val txtSec = if (isDark) DarkTxtSec else LightTxtSec
 
     val strings = LocalStrings.current
+    val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
+    val sortedChats = remember(chats) { chats.sortedByDescending { it.isPinned } }
 
     Column(
         modifier = modifier
@@ -513,12 +535,11 @@ fun SidebarPanel(
 
                 // Settings IconButton
                 IconButton(
-                    onClick = onNavigateToSettings,
-                    modifier = Modifier.size(40.dp)
+                    onClick = onNavigateToSettings
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = strings.settings,
                         tint = txtSec,
                         modifier = Modifier.size(20.dp)
                     )
@@ -527,13 +548,11 @@ fun SidebarPanel(
                 // Theme ToggleIconButton
                 IconButton(
                     onClick = onToggleTheme,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("theme_toggle_btn")
+                    modifier = Modifier.testTag("theme_toggle_btn")
                 ) {
                     Icon(
                         imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = "Toggle Theme",
+                        contentDescription = strings.toggleTheme,
                         tint = SpotifyGreen,
                         modifier = Modifier.size(20.dp)
                     )
@@ -560,7 +579,7 @@ fun SidebarPanel(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
+                        contentDescription = strings.searchMessages,
                         tint = txtSec,
                         modifier = Modifier.size(18.dp)
                     )
@@ -570,7 +589,7 @@ fun SidebarPanel(
                         IconButton(onClick = { onQueryChanged("") }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Clear",
+                                contentDescription = strings.clear,
                                 tint = txtSec,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -644,7 +663,7 @@ fun SidebarPanel(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (strings == RussianStrings) "По запросу \"$searchQuery\" ничего не найдено" else "No results found for \"$searchQuery\"",
+                                text = strings.noSearchResultsFor.replace("%s", searchQuery),
                                 color = txtSec,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center
@@ -694,7 +713,8 @@ fun SidebarPanel(
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
-                            onDeleteConversation = onDeleteConversation
+                            onDeleteConversation = onDeleteConversation,
+                            peerAvatarUrl = peerAvatars[chat.recipientId]
                         )
                     }
                 }
@@ -711,7 +731,7 @@ fun SidebarPanel(
                     }
                     items(searchResults.messages, key = { "msg_${it.id}" }) { msg ->
                         val chat = chats.find { it.id == msg.chatId }
-                        val chatName = chat?.name ?: (if (strings == RussianStrings) "Чат" else "Chat")
+                        val chatName = chat?.name ?: strings.chatFallbackTitle
                         SearchMessageResultItem(
                             message = msg,
                             chatName = chatName,
@@ -739,7 +759,9 @@ fun SidebarPanel(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            AnimatedCrystalLogo(size = 140.dp)
+                            Box(modifier = Modifier.clearAndSetSemantics { }) {
+                                AnimatedCrystalLogo(size = 140.dp)
+                            }
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = strings.noConversationsYet,
@@ -750,7 +772,6 @@ fun SidebarPanel(
                         }
                     }
                 } else {
-                    val sortedChats = chats.sortedByDescending { it.isPinned }
                     items(sortedChats, key = { it.id }) { chat ->
                         val isSelected = chat.id == selectedId
                         val isTyping = typingChatId == chat.id
@@ -763,7 +784,8 @@ fun SidebarPanel(
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
-                            onDeleteConversation = onDeleteConversation
+                            onDeleteConversation = onDeleteConversation,
+                            peerAvatarUrl = peerAvatars[chat.recipientId]
                         )
                     }
                 }
@@ -783,7 +805,8 @@ fun ChatListItem(
     onClick: () -> Unit,
     onPin: () -> Unit,
     onDelete: () -> Unit = {},
-    onDeleteConversation: (Int, String) -> Unit = { _, _ -> }
+    onDeleteConversation: (Int, String) -> Unit = { _, _ -> },
+    peerAvatarUrl: String? = null
 ) {
     val strings = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
@@ -797,7 +820,7 @@ fun ChatListItem(
     val isAiChat = chat.isAiAssistant
 
     val displayName = if (isSelfChat) strings.savedMessages else chat.name
-    val displayAva = if (isSelfChat) (if (strings == RussianStrings) "ИЗ" else "SM") else if (isAiChat) "HA" else chat.ava
+    val displayAva = if (isSelfChat) strings.savedMessagesInitials else if (isAiChat) "HA" else chat.ava
     val displayPreview = if (isSelfChat && (chat.preview == "Добро пожаловать в Избранное!" || chat.preview == "Welcome to Saved Messages!")) {
         strings.welcomeSavedMessages
     } else {
@@ -809,9 +832,6 @@ fun ChatListItem(
         else -> SolidColor(HexShardTeal)
     }
     val hasUnread = chat.unreadCount > 0 && !isSelected
-    // Owner request: real avatars in the chat list (initials only as fallback).
-    val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
-    val peerAvatarUrl = peerAvatars[chat.recipientId]
     val selectedIndicator = SpotifyGreen
 
     Box {
@@ -1073,15 +1093,17 @@ fun SearchSectionHeader(
                 text = title,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = SpotifyGreen,
-                letterSpacing = 1.sp
+                color = SpotifyGreen
             )
         }
         Text(
             text = "$count",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = txtSec
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = txtSec,
+                fontFeatureSettings = "tnum"
+            )
         )
     }
 }
@@ -1092,6 +1114,7 @@ fun SearchUserResultItem(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
+    val strings = LocalStrings.current
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain
     val txtSec = if (isDark) DarkTxtSec else LightTxtSec
 
@@ -1140,7 +1163,7 @@ fun SearchUserResultItem(
         IconButton(onClick = onClick) {
             Icon(
                 imageVector = Icons.Default.ChatBubble,
-                contentDescription = "Message",
+                contentDescription = strings.messageUser,
                 tint = SpotifyGreen,
                 modifier = Modifier.size(20.dp)
             )
@@ -1282,7 +1305,7 @@ fun ChatArea(
                 onChangeWallpaper()
             } else {
                 val reason = result.exceptionOrNull()?.message
-                Toast.makeText(context, reason ?: if (isRussian) "Не удалось установить обои" else "Could not set wallpaper", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, reason ?: strings.wallpaperSetFailed, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1292,7 +1315,7 @@ fun ChatArea(
     val isVentaxisActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.VENTAXIS)
     val canCallRecipient = canInitiateCall(chat)
     val displayName = if (isSelfChat) strings.savedMessages else if (isAiChat) selectedAiModel.displayName else chat.name
-    val displayAva = if (isSelfChat) (if (isRussian) "ИЗ" else "SM") else if (isAiChat) (if (isHexagonActive) "HX" else "VX") else chat.ava
+    val displayAva = if (isSelfChat) strings.savedMessagesInitials else if (isAiChat) (if (isHexagonActive) "HX" else "VX") else chat.ava
 
     // 1:1 audio call: RECORD_AUDIO is requested BEFORE dialing, then the WebRTC
     // flow is started through the call engine (CallManager).
@@ -1302,12 +1325,10 @@ fun ChatArea(
         if (granted) {
             com.example.calls.CallManager.startOutgoingCall(chat.recipientId, displayName)
         } else {
-            Toast.makeText(context, if (isRussian) "Нет доступа к микрофону" else "Microphone access denied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, strings.microphoneAccessDenied, Toast.LENGTH_SHORT).show()
         }
     }
-    val statusText = if (isTyping) {
-        strings.typing
-    } else if (isSelfChat) {
+    val statusText = if (isSelfChat) {
         strings.savedMessagesDesc
     } else if (isAiChat) {
         if (isHexagonActive) {
@@ -1315,7 +1336,7 @@ fun ChatArea(
         } else {
             strings.ventaxisDesc
         }
-    } else if (chat.status == "online") {
+    } else if (chat.status == "online" || isTyping) {
         strings.online
     } else {
         strings.offline
@@ -1452,7 +1473,7 @@ fun ChatArea(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { isSearching = false; searchQuery = "" }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close Search", tint = txtMain)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.closeSearch, tint = txtMain)
                     }
                     OutlinedTextField(
                         value = searchQuery,
@@ -1495,12 +1516,11 @@ fun ChatArea(
                             onClick = onBackClicked,
                             modifier = Modifier
                                 .padding(end = 4.dp)
-                                .size(36.dp)
                                 .testTag("back_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.back,
                                 tint = txtMain
                             )
                         }
@@ -1547,7 +1567,7 @@ fun ChatArea(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(SpotifyGreen, shape = CircleShape)
+                        .background(HexOnlineGreen, shape = CircleShape)
                 )
             }
         }
@@ -1566,7 +1586,6 @@ fun ChatArea(
             overflow = TextOverflow.Ellipsis
         )
         val statusLabel = when {
-            isTyping -> strings.typing
             isHexagonActive -> strings.hexagonDesc
             isAiChat -> strings.ventaxisDesc
             else -> statusText
@@ -1588,7 +1607,7 @@ fun ChatArea(
             IconButton(onClick = { micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO) }) {
                 Icon(
                     Icons.Default.PhoneInTalk,
-                    contentDescription = if (isRussian) "Аудиозвонок" else "Audio call",
+                    contentDescription = strings.audioCall,
                     tint = txtSec,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1596,16 +1615,16 @@ fun ChatArea(
         }
         Box {
             IconButton(onClick = { showWallpaperMenu = true }) {
-                Icon(Icons.Default.Wallpaper, contentDescription = if (isRussian) "Обои чата" else "Chat wallpaper", tint = txtSec, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Wallpaper, contentDescription = strings.chatWallpaper, tint = txtSec, modifier = Modifier.size(20.dp))
             }
             DropdownMenu(expanded = showWallpaperMenu, onDismissRequest = { showWallpaperMenu = false }) {
                 DropdownMenuItem(
-                    text = { Text(if (isRussian) "Выбрать изображение" else "Choose image") },
+                    text = { Text(strings.chooseImage) },
                     onClick = { showWallpaperMenu = false; wallpaperPicker.launch(arrayOf("image/*")) }
                 )
                 if (!wallpaperUri.isNullOrBlank()) {
                     DropdownMenuItem(
-                        text = { Text(if (isRussian) "Сбросить обои" else "Reset wallpaper") },
+                        text = { Text(strings.resetWallpaper) },
                         onClick = {
                             showWallpaperMenu = false
                             com.example.data.ChatWallpaperStore.clear(context, com.example.data.SecurePrefsManager.getUserId(context), chat.conversationId)
@@ -1616,7 +1635,7 @@ fun ChatArea(
             }
         }
         IconButton(onClick = { isSearching = true }) {
-            Icon(Icons.Default.Search, contentDescription = "Search", tint = txtSec, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Search, contentDescription = strings.searchMessages, tint = txtSec, modifier = Modifier.size(20.dp))
         }
     }
         }
@@ -1689,7 +1708,7 @@ fun ChatArea(
                     ) {
                         Icon(
                             Icons.Default.Tune,
-                            contentDescription = if (isRussian) "Настройки ИИ" else "AI settings",
+                            contentDescription = strings.aiSettings,
                             tint = txtSec,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1710,13 +1729,13 @@ fun ChatArea(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isRussian) "Ключ собеседника изменился. Подтвердите, если это он." else "Peer key changed. Confirm it is them.",
+                    text = strings.peerKeyChanged,
                     color = HexWarning,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onAcceptPeerKeys) {
-                    Text(if (isRussian) "Принять" else "Accept", color = HexWarning, fontSize = 12.sp)
+                    Text(strings.accept, color = HexWarning, fontSize = 12.sp)
                 }
             }
         }
@@ -1733,8 +1752,7 @@ fun ChatArea(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isRussian) "Часть сообщений не удалось расшифровать: ключ отправителя или устройства изменился."
-                    else "Some messages could not be decrypted: the sender or device key changed.",
+                    text = strings.messagesUndecryptableBanner,
                     color = HexWarning,
                     fontSize = 12.sp
                 )
@@ -1763,7 +1781,9 @@ fun ChatArea(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AnimatedCrystalLogo(size = 120.dp)
+                    Box(modifier = Modifier.clearAndSetSemantics { }) {
+                        AnimatedCrystalLogo(size = 120.dp)
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = if (searchQuery.isNotBlank()) strings.noMessagesFound.replace("%s", searchQuery) else strings.sayHiTo.replace("%s", chat.name),
@@ -1777,7 +1797,7 @@ fun ChatArea(
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), color = SpotifyGreen, strokeWidth = 2.dp)
                         } else {
                             TextButton(onClick = onLoadOlder, modifier = Modifier.testTag("load_earlier_btn")) {
-                                Text(if (isRussian) "Загрузить ещё" else "Load earlier", color = SpotifyGreen, fontSize = 13.sp)
+                                Text(strings.loadEarlier, color = SpotifyGreen, fontSize = 13.sp)
                             }
                         }
                     }
@@ -1811,7 +1831,7 @@ fun ChatArea(
                                         modifier = Modifier.testTag("load_earlier_btn")
                                     ) {
                                         Text(
-                                            text = if (isRussian) "Загрузить ещё" else "Load earlier",
+                                            text = strings.loadEarlier,
                                             color = SpotifyGreen,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
@@ -1862,6 +1882,7 @@ fun ChatArea(
                             isGroupedWithPrevious = isSameSenderAsPrev,
                             senderAva = chat.ava,
                             wideBubbles = isAiChat,
+                            animateAppearance = searchQuery.isBlank() && msg.id == newestMessageId,
                             onDownloadVoice = onDownloadVoice,
                             onDownloadMedia = onDownloadMedia,
                             onRetry = { onRetryMessage(msg.id, msg.chatId, msg.text) },
@@ -1897,7 +1918,6 @@ fun ChatArea(
                 headBg = headBg,
                 border = border,
                 txtMain = txtMain,
-                isRussian = isRussian,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = 10.dp)
@@ -1925,7 +1945,7 @@ fun ChatArea(
                     ) {
                         Icon(
                             Icons.Default.Warning,
-                            contentDescription = "AI Error",
+                            contentDescription = strings.aiErrorTitle,
                             tint = HexDanger,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1943,7 +1963,7 @@ fun ChatArea(
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Dismiss error",
+                            contentDescription = strings.dismissError,
                             tint = if (isDark) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.7f),
                             modifier = Modifier.size(16.dp)
                         )
@@ -1993,7 +2013,7 @@ fun ChatArea(
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Cancel reply",
+                            contentDescription = strings.cancelReply,
                             tint = txtSec,
                             modifier = Modifier.size(16.dp)
                         )
@@ -2017,13 +2037,13 @@ fun ChatArea(
                 ) {
                     Icon(
                         Icons.Default.Edit,
-                        contentDescription = "Editing",
+                        contentDescription = null,
                         tint = SpotifyGreen,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isRussian) "Редактирование сообщения" else "Editing message",
+                        text = strings.editingMessage,
                         color = SpotifyGreen,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -2035,7 +2055,7 @@ fun ChatArea(
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Cancel edit",
+                            contentDescription = strings.cancelEdit,
                             tint = txtSec,
                             modifier = Modifier.size(16.dp)
                         )
@@ -2082,13 +2102,13 @@ fun ChatArea(
         AlertDialog(
             onDismissRequest = { messageToDelete = null },
             title = { Text(strings.delete) },
-            text = { Text(if (isRussian) "Удалить это сообщение?" else "Delete this message?") },
+            text = { Text(strings.deleteMessageConfirm) },
             confirmButton = {
                 TextButton(onClick = {
                     messageToDelete?.let { onDeleteMessage(it.id) }
                     messageToDelete = null
                 }) {
-                    Text(strings.delete, color = Color.Red)
+                    Text(strings.delete, color = HexDanger)
                 }
             },
             dismissButton = {
@@ -2113,7 +2133,7 @@ fun ChatArea(
             text = {
                 val forwardableChats = allChats.filter { it.id != chat.id }
                 if (forwardableChats.isEmpty()) {
-                    Text(if (isRussian) "Нет других доступных чатов" else "No other chats available")
+                    Text(strings.noOtherChatsAvailable)
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
                         items(forwardableChats, key = { it.id }) { targetChat ->
@@ -2177,16 +2197,13 @@ internal fun isUndecryptableMessage(message: MessageEntity): Boolean =
         UNDECRYPTABLE_MARKERS.any { message.text.startsWith(it) }
 
 /** Human explanation shown instead of raw ciphertext/error markers. */
-internal fun undecryptableMessageText(message: MessageEntity, isRussian: Boolean): String = when {
-    message.text.startsWith("[⚠️ Security Alert:") ->
-        if (isRussian) "Подпись сообщения недействительна — содержимое скрыто."
-        else "Message signature is invalid — content withheld."
-    message.text.startsWith("[Waiting for sender public key") ->
-        if (isRussian) "Ожидаем ключ шифрования отправителя…"
-        else "Waiting for the sender's encryption key…"
-    else ->
-        if (isRussian) "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения)."
-        else "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled)."
+internal fun undecryptableMessageText(message: MessageEntity, isRussian: Boolean): String {
+    val strings = LocalizationManager.getStrings(if (isRussian) AppLanguage.RUSSIAN else AppLanguage.ENGLISH)
+    return when {
+        message.text.startsWith("[⚠️ Security Alert:") -> strings.messageSignatureInvalid
+        message.text.startsWith("[Waiting for sender public key") -> strings.waitingForSenderKey
+        else -> strings.messageDecryptFailed
+    }
 }
 
 @Composable
@@ -2199,6 +2216,7 @@ fun MessageBubble(
     // AI answers carry code blocks and tables; 280dp squeezed them into a
     // vertical sliver, so assistant chats get a wider bubble.
     wideBubbles: Boolean = false,
+    animateAppearance: Boolean = false,
     onDownloadVoice: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onDownloadMedia: suspend (String, String) -> ByteArray? = { _, _ -> null },
     onRetry: () -> Unit = {},
@@ -2244,17 +2262,19 @@ fun MessageBubble(
 
     val bubbleAlignment = if (message.isMe) Alignment.CenterEnd else Alignment.CenterStart
 
-    var appearState by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        appearState = 1f
+    // Animate only genuinely new messages; history and LazyColumn recycles stay still.
+    val shouldAnimateOnAppear = remember(message.id) { animateAppearance }
+    var appeared by rememberSaveable(message.id) { mutableStateOf(!shouldAnimateOnAppear) }
+    LaunchedEffect(message.id) {
+        if (shouldAnimateOnAppear) appeared = true
     }
     val animatedAlpha by animateFloatAsState(
-        targetValue = appearState,
+        targetValue = if (appeared) 1f else 0f,
         animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
         label = "bubble_fade"
     )
     val bubbleLift by animateFloatAsState(
-        targetValue = appearState,
+        targetValue = if (appeared) 1f else 0f,
         animationSpec = tween(durationMillis = HexMotion.ENTER_MS, easing = HexMotion.Easing),
         label = "bubble_rise"
     )
@@ -2305,6 +2325,12 @@ fun MessageBubble(
                         modifier = Modifier
                             .shadow(1.dp, shape = bubbleShape)
                             .background(bubbleColor, shape = bubbleShape)
+                            .semantics {
+                                onLongClick(label = strings.more) {
+                                    expanded = true
+                                    true
+                                }
+                            }
                             .pointerInput(Unit) {
                                 // Custom long-press that ignores child gesture consumption:
                                 // clickable/link children inside the bubble (MarkdownText)
@@ -2482,12 +2508,12 @@ fun MessageBubble(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text(strings.delete, color = Color.Red) },
+                            text = { Text(strings.delete, color = HexDanger) },
                             onClick = {
                                 expanded = false
                                 onDelete(message)
                             },
-                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color.Red) }
+                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = HexDanger) }
                         )
                     }
                 }
@@ -2509,7 +2535,7 @@ fun MessageBubble(
                             )
                             Icon(
                                 imageVector = Icons.Default.Schedule,
-                                contentDescription = "Sending",
+                                contentDescription = strings.messageSending,
                                 tint = (if (isDark) DarkTxtSec else LightTxtSec).copy(alpha = alpha),
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2517,7 +2543,7 @@ fun MessageBubble(
                         "sent" -> {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = "Sent",
+                                contentDescription = strings.messageSent,
                                 tint = if (isDark) DarkTxtSec else LightTxtSec,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2525,7 +2551,7 @@ fun MessageBubble(
                         "delivered" -> {
                             Icon(
                                 imageVector = Icons.Default.DoneAll,
-                                contentDescription = "Delivered",
+                                contentDescription = strings.messageDelivered,
                                 tint = if (isDark) DarkTxtSec else LightTxtSec,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2533,7 +2559,7 @@ fun MessageBubble(
                         "read" -> {
                             Icon(
                                 imageVector = Icons.Default.DoneAll,
-                                contentDescription = "Read",
+                                contentDescription = strings.messageRead,
                                 tint = HexShardTealLight,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2541,7 +2567,7 @@ fun MessageBubble(
                         "error" -> {
                             Text(
                                 "${strings.failedToSend} - ${strings.retry}",
-                                color = Color.Red,
+                                color = HexDanger,
                                 fontSize = 10.sp,
                                 modifier = Modifier.clickable { onRetry() }
                             )
@@ -2551,7 +2577,7 @@ fun MessageBubble(
                             // must see the message is NOT delivered yet.
                             Icon(
                                 imageVector = Icons.Default.Schedule,
-                                contentDescription = "Queued",
+                                contentDescription = strings.messageQueued,
                                 tint = (if (isDark) DarkTxtSec else LightTxtSec).copy(alpha = 0.55f),
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2571,7 +2597,7 @@ fun MessageBubble(
                 }
                 if (!message.isMe && (!message.signatureValid || message.status == "integrity_error" || message.status == "key_rotated")) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    val unverifiedLabel = if (LocalStrings.current == RussianStrings) "Не проверено" else "Unverified"
+                    val unverifiedLabel = strings.unverified
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = unverifiedLabel,
@@ -2594,6 +2620,7 @@ fun MessageBubble(
 
 @Composable
 fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
+    val strings = LocalStrings.current
     // Elegant attachment banner frame — real data only (vector icon + label),
     // never a hardcoded mockup: a leaked placeholder looked like a fake PDF card.
     Box(
@@ -2606,7 +2633,7 @@ fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = Icons.Default.InsertDriveFile,
-                contentDescription = "Attachment document",
+                contentDescription = strings.attachmentDocument,
                 tint = SpotifyGreen,
                 modifier = Modifier.size(24.dp)
             )
@@ -2640,7 +2667,7 @@ fun LocationMessagePayload(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val locationData = remember(rawText) { com.example.util.LocationPayload.fromJson(rawText) }
-    val isRussianLocal = LocalStrings.current == RussianStrings
+    val strings = LocalStrings.current
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -2661,7 +2688,7 @@ fun LocationMessagePayload(
                         timber.log.Timber.w(e, "Cannot open map application for geo uri")
                         android.widget.Toast.makeText(
                             context,
-                            if (isRussianLocal) "Не найдено приложение карт" else "No map application found",
+                            strings.noMapAppFound,
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -2680,7 +2707,7 @@ fun LocationMessagePayload(
             ) {
                 Icon(
                     imageVector = Icons.Default.LocationOn,
-                    contentDescription = "Location Pin",
+                    contentDescription = null,
                     tint = SpotifyGreen,
                     modifier = Modifier.size(24.dp)
                 )
@@ -2688,20 +2715,26 @@ fun LocationMessagePayload(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isRussianLocal) "Геолокация" else "Shared Location",
+                    text = strings.sharedLocation,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     color = txtColor
                 )
                 if (locationData != null) {
                     Text(
-                        text = String.format(java.util.Locale.US, "%.5f, %.5f (±%.0fm)", locationData.latitude, locationData.longitude, locationData.accuracy),
+                        text = String.format(
+                            java.util.Locale.US,
+                            strings.locationShortCoordinatesFormat,
+                            locationData.latitude,
+                            locationData.longitude,
+                            locationData.accuracy
+                        ),
                         fontSize = 11.sp,
                         color = txtColor.copy(alpha = 0.7f)
                     )
                 } else {
                     Text(
-                        text = if (isRussianLocal) "Некорректные данные геолокации" else "Invalid location data",
+                        text = strings.invalidLocationData,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -2710,7 +2743,7 @@ fun LocationMessagePayload(
             if (locationData != null) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Open in Maps",
+                    contentDescription = strings.openInMaps,
                     tint = SpotifyGreen,
                     modifier = Modifier
                         .size(16.dp)
@@ -2814,7 +2847,7 @@ fun InputBarLayout(
         } else {
             android.widget.Toast.makeText(
                 context,
-                if (strings == RussianStrings) "Для отправки геопозиции нужно разрешение на геолокацию" else "Location permission required to share coordinates",
+                strings.locationPermissionRequired,
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
@@ -2830,12 +2863,41 @@ fun InputBarLayout(
             // over; recording must only start on an active hold, never automatically.
             android.widget.Toast.makeText(
                 context,
-                if (strings == RussianStrings) "Разрешение получено — удерживайте кнопку записи ещё раз"
-                else "Permission granted — hold the record button again",
+                strings.micPermissionGrantedHoldAgain,
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         } else {
             android.widget.Toast.makeText(context, strings.micPermissionRequired, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startVoiceRecording() {
+        if (!isRecording) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                isRecording = true
+                recordDuration = 0
+                voiceHelper.startRecording()
+            } else {
+                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    fun stopVoiceRecording(send: Boolean) {
+        if (isRecording) {
+            isRecording = false
+            if (send) {
+                val file = voiceHelper.stopRecording()
+                if (file != null) {
+                    onSendVoice(file, recordDuration)
+                }
+            } else {
+                voiceHelper.cancelRecording()
+            }
         }
     }
 
@@ -2846,13 +2908,11 @@ fun InputBarLayout(
                 recordDuration++
             }
             // Auto stop at 120 seconds
-            isRecording = false
-            val file = voiceHelper.stopRecording()
-            if (file != null) {
-                onSendVoice(file, recordDuration)
-            }
+            stopVoiceRecording(send = true)
         }
     }
+
+    val voiceButtonLabel = if (isRecording) strings.stopRecording else strings.recordVoice
 
     Surface(
         modifier = modifier
@@ -2900,20 +2960,24 @@ fun InputBarLayout(
             Box {
                 IconButton(
                     onClick = { showAttachmentMenu = true },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(
-                            if (isDark) DarkBgActive else LightBgActive,
-                            shape = CircleShape
-                        )
-                        .testTag("attachment_btn")
+                    modifier = Modifier.testTag("attachment_btn")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.AttachFile,
-                        contentDescription = "Attach file",
-                        tint = if (isDark) DarkTxtSec else LightTxtSec,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(
+                                if (isDark) DarkBgActive else LightBgActive,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AttachFile,
+                            contentDescription = strings.attachFile,
+                            tint = if (isDark) DarkTxtSec else LightTxtSec,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 DropdownMenu(
@@ -2984,12 +3048,12 @@ fun InputBarLayout(
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .background(Color.Red.copy(alpha = alpha), CircleShape)
+                                .background(HexDanger.copy(alpha = alpha), CircleShape)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "${strings.recording} ${recordDuration / 60}:${(recordDuration % 60).toString().padStart(2, '0')}",
-                            color = Color.Red,
+                            color = HexDanger,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -3070,71 +3134,70 @@ fun InputBarLayout(
                     },
                     enabled = isEnabled,
                     modifier = Modifier
-                        .size(38.dp)
                         .graphicsLayer(scaleX = animScale, scaleY = animScale)
-                        .background(
-                            if (isEnabled) SpotifyGreen else if (isDark) HexDarkSurfaceHover else HexLightBorder,
-                            shape = CircleShape
-                        )
                         .testTag("send_message_btn")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Send,
-                        contentDescription = "Send message",
-                        tint = if (isEnabled) Color.White else if (isDark) HexTextTertiary else HexLightTextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(
+                                if (isEnabled) SpotifyGreen else if (isDark) HexDarkSurfaceHover else HexLightBorder,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Send,
+                            contentDescription = strings.sendMessage,
+                            tint = if (isEnabled) Color.White else if (isDark) HexTextTertiary else HexLightTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .background(if (isRecording) Color.Red else SpotifyGreen, CircleShape)
+                        .size(48.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = voiceButtonLabel
+                            role = Role.Button
+                            onClick(label = voiceButtonLabel) {
+                                if (isRecording) {
+                                    stopVoiceRecording(send = true)
+                                } else {
+                                    startVoiceRecording()
+                                }
+                                true
+                            }
+                        }
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    if (!isRecording) {
-                                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                            isRecording = true
-                                            recordDuration = 0
-                                            voiceHelper.startRecording()
-                                        } else {
-                                            permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                                        }
-                                    }
-                                },
+                                onDragStart = { startVoiceRecording() },
                                 onDrag = { change: PointerInputChange, dragAmount: Offset ->
                                     if (isRecording && change.position.x < -100f) {
-                                        isRecording = false
-                                        voiceHelper.cancelRecording()
+                                        stopVoiceRecording(send = false)
                                     }
                                 },
-                                onDragEnd = {
-                                    if (isRecording) {
-                                        isRecording = false
-                                        val file = voiceHelper.stopRecording()
-                                        if (file != null) {
-                                            onSendVoice(file, recordDuration)
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    if (isRecording) {
-                                        isRecording = false
-                                        voiceHelper.cancelRecording()
-                                    }
-                                }
+                                onDragEnd = { stopVoiceRecording(send = true) },
+                                onDragCancel = { stopVoiceRecording(send = false) }
                             )
                         }
                         .testTag("voice_message_btn"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Record Voice Message",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(if (isRecording) HexDanger else SpotifyGreen, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -3152,7 +3215,7 @@ fun InputBarLayout(
                     Icon(Icons.Default.LocationOn, contentDescription = null, tint = SpotifyGreen)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (strings == RussianStrings) "Отправить геопозицию" else "Share Location",
+                        text = strings.sharedLocation,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -3174,36 +3237,33 @@ fun InputBarLayout(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = if (strings == RussianStrings) "Определение точных GPS координат..." else "Acquiring GPS coordinates...",
+                                text = strings.acquiringGpsCoordinates,
                                 fontSize = 13.sp
                             )
                         }
                     } else if (previewLocation != null) {
                         previewLocation?.let { loc ->
                             Text(
-                                text = if (strings == RussianStrings)
-                                    "Координаты: ${String.format(java.util.Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)}\nТочность: ±${String.format(java.util.Locale.US, "%.0fм", loc.accuracy)}"
-                                else
-                                    "Coordinates: ${String.format(java.util.Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)}\nAccuracy: ±${String.format(java.util.Locale.US, "%.0fm", loc.accuracy)}",
+                                text = String.format(
+                                    java.util.Locale.US,
+                                    strings.locationCoordinatesFormat,
+                                    loc.latitude,
+                                    loc.longitude,
+                                    loc.accuracy
+                                ),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (strings == RussianStrings)
-                                    "Геопозиция будет зашифрована сквозным шифрованием (E2E) и отправлена только участникам этого чата."
-                                else
-                                    "Location data will be end-to-end encrypted and visible only to participants of this chat.",
+                                text = strings.locationPrivacyNotice,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
                         Text(
-                            text = if (strings == RussianStrings)
-                                "Не удалось получить текущую геопозицию. Убедитесь, что GPS включен на устройстве."
-                            else
-                                "Could not acquire current location. Please verify that GPS is turned on.",
+                            text = strings.locationAcquireFailed,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -3223,7 +3283,7 @@ fun InputBarLayout(
                     colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
                 ) {
                     Text(
-                        text = if (strings == RussianStrings) "Отправить" else "Send Location",
+                        text = strings.sendLocationAction,
                         color = Color.Black,
                         fontWeight = FontWeight.Medium
                     )
@@ -3258,7 +3318,7 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
         // Display beautiful custom generated hero banner
         Image(
             painter = painterResource(id = R.drawable.img_chat_empty_hero_1782160410030),
-            contentDescription = "HexShard logo banner background",
+            contentDescription = null,
             modifier = Modifier
                 .widthIn(max = 300.dp)
                 .height(168.dp)
@@ -3311,7 +3371,7 @@ fun OnlinePulseDot(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SpotifyGreen, shape = CircleShape)
+                .background(HexOnlineGreen, shape = CircleShape)
         )
     }
 }
@@ -3323,9 +3383,9 @@ private fun ScrollToBottomButton(
     headBg: Color,
     border: Color,
     txtMain: Color,
-    isRussian: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(HexMotion.ENTER_MS)) + scaleIn(tween(HexMotion.ENTER_MS)),
@@ -3339,13 +3399,13 @@ private fun ScrollToBottomButton(
             border = BorderStroke(1.dp, border),
             shadowElevation = 4.dp,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .testTag("scroll_to_bottom_btn")
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (isRussian) "К последнему сообщению" else "Jump to latest message",
+                    contentDescription = strings.jumpToLatestMessage,
                     tint = txtMain,
                     modifier = Modifier.size(22.dp)
                 )
@@ -3356,7 +3416,10 @@ private fun ScrollToBottomButton(
 
 @Composable
 fun HexagonLogo(size: Dp = 24.dp) {
-    BrandLogo(size = size, contentDescription = "HexShard Logo")
+    val strings = LocalStrings.current
+    Box(modifier = Modifier.clearAndSetSemantics { }) {
+        BrandLogo(size = size, contentDescription = strings.appName)
+    }
 }
 
 @Composable
@@ -3502,7 +3565,7 @@ fun VoiceMessagePayload(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = if (isPlaying) strings.pause else strings.play,
                     tint = txtColor,
                     modifier = Modifier.size(32.dp)
                 )
@@ -3563,6 +3626,7 @@ fun MediaPayload(
     var imageAspect by remember { mutableStateOf<Float?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val strings = LocalStrings.current
 
     LaunchedEffect(url) {
         isLoading = true
@@ -3639,12 +3703,12 @@ fun MediaPayload(
             ) {
                 coil.compose.AsyncImage(
                     model = mediaFile,
-                    contentDescription = "Full screen image",
+                    contentDescription = strings.fullScreenImage,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit
                 )
                 Text(
-                    text = saveStatus ?: if (LocalStrings.current == RussianStrings) "Тапни, чтобы закрыть" else "Tap to close",
+                    text = saveStatus ?: strings.tapToClose,
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -3669,7 +3733,7 @@ fun MediaPayload(
             if (type == "image") {
                 coil.compose.AsyncImage(
                     model = mediaFile,
-                    contentDescription = "Image",
+                    contentDescription = strings.photo,
                     modifier = Modifier
                         .fillMaxSize()
                         .clickable { showViewer = true },
@@ -3682,7 +3746,7 @@ fun MediaPayload(
                         .data(mediaFile)
                         .decoderFactory(coil.decode.VideoFrameDecoder.Factory())
                         .build(),
-                    contentDescription = "Video",
+                    contentDescription = strings.video,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop
                 )
@@ -3711,7 +3775,7 @@ fun MediaPayload(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play Video",
+                        contentDescription = strings.playVideo,
                         tint = Color.White,
                         modifier = Modifier.size(32.dp)
                     )
@@ -3736,7 +3800,7 @@ fun MediaPayload(
             ) {
                 Icon(
                     imageVector = Icons.Default.Download,
-                    contentDescription = if (saveStatus != null) saveStatus else "Save media",
+                    contentDescription = if (saveStatus != null) saveStatus else strings.saveMedia,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
@@ -3745,10 +3809,9 @@ fun MediaPayload(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     imageVector = Icons.Default.BrokenImage,
-                    contentDescription = "Error loading media",
+                    contentDescription = strings.mediaLoadFailed,
                     tint = txtColor
                 )
-                val strings = LocalStrings.current
                 Text(
                     text = strings.mediaLoadFailed + (loadError?.let { " ($it)" } ?: ""),
                     color = txtColor.copy(alpha = 0.7f),
@@ -3764,10 +3827,10 @@ fun MediaPayload(
 /** Saves a decrypted media file to the device gallery (MediaStore) with a
  *  fallback to the app's external files dir. Returns a short user-facing status. */
 fun saveMediaToGallery(context: android.content.Context, file: java.io.File, type: String): String {
-    val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
-    val savedToGallery = if (isRu) "Сохранено в галерею" else "Saved to gallery"
-    val savedToAppFolder = if (isRu) "Сохранено в папку приложения" else "Saved to app folder"
-    val saveFailed = if (isRu) "Не удалось сохранить" else "Could not save"
+    val strings = LocalizationManager.getStrings(LocalizationManager.currentLanguage.value)
+    val savedToGallery = strings.savedToGallery
+    val savedToAppFolder = strings.savedToAppFolder
+    val saveFailed = strings.saveFailed
     return try {
         val isImage = type == "image"
         val collection = if (android.os.Build.VERSION.SDK_INT >= 29) {

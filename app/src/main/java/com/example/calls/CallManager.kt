@@ -117,9 +117,22 @@ object CallManager {
 
     fun init(context: Context) {
         if (appContext != null) return
-        appContext = context.applicationContext
-        CallSignalingManager.init(appContext!!)
+        val contextRef = context.applicationContext
+        appContext = contextRef
+        CallSignalingManager.init(contextRef)
         startSignalCollection()
+        // Mirror every call state transition into the foreground service /
+        // call notification: Calling/Ringing/Active keep it alive, Idle/Ended
+        // stop the service and dismiss the notification.
+        scope.launch {
+            state.collect { callState ->
+                try {
+                    CallForegroundService.sync(contextRef, callState)
+                } catch (e: Exception) {
+                    Timber.w(e, "Call notification sync failed")
+                }
+            }
+        }
         // Warm up the factory in the background so first dial is fast; a
         // failure here is non-fatal and retried lazily by ensureFactory().
         scope.launch { ensureFactory() }

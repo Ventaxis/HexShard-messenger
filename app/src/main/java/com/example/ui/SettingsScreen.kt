@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,6 +36,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
@@ -155,6 +160,35 @@ fun SettingsScreen(
         )
     }
     var inAppSoundsEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isInAppSoundsEnabled(context)) }
+
+    // Privacy shield (S-1 / P2-4): app lock (PIN + biometrics) and screenshot blocking
+    var appLockEnabled by remember { mutableStateOf(com.example.security.AppLockManager.isLockEnabled(context)) }
+    var appLockBiometricEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isAppLockBiometricEnabled(context)) }
+    var blockScreenshotsEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isBlockScreenshotsEnabled(context)) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
+    val biometricAvailable = remember { com.example.security.AppLockBiometrics.isAvailable(context) }
+
+    fun applyBlockScreenshots(enabled: Boolean) {
+        blockScreenshotsEnabled = enabled
+        com.example.data.SecurePrefsManager.setBlockScreenshotsEnabled(context, enabled)
+        // Applies immediately: Settings lives in the same Activity as the content.
+        com.example.security.AppLockManager.applyScreenshotProtection(context, enabled)
+    }
+
+    fun onAppLockToggle(enabled: Boolean) {
+        if (enabled) {
+            // The lock turns on only after a PIN has been set in the setup dialog.
+            if (com.example.security.AppLockManager.isLockEnabled(context)) {
+                appLockEnabled = true
+            } else {
+                showPinSetupDialog = true
+            }
+        } else {
+            com.example.security.AppLockManager.disable(context)
+            appLockEnabled = false
+            appLockBiometricEnabled = false
+        }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -786,6 +820,18 @@ fun SettingsScreen(
         )
     }
 
+    if (showPinSetupDialog) {
+        AppLockPinSetupDialog(
+            isRussian = isRu,
+            onDismiss = { showPinSetupDialog = false },
+            onPinSet = {
+                showPinSetupDialog = false
+                appLockEnabled = true
+                appLockBiometricEnabled = com.example.data.SecurePrefsManager.isAppLockBiometricEnabled(context)
+            }
+        )
+    }
+
     if (showNotificationsDialog) {
         AlertDialog(
             onDismissRequest = { showNotificationsDialog = false },
@@ -1353,6 +1399,10 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
+                        // Logout wipes the session: also drop the local app lock/PIN.
+                        com.example.data.SecurePrefsManager.clearAppLock(context)
+                        appLockEnabled = false
+                        appLockBiometricEnabled = false
                         onLogout()
                     }
                 ) {
@@ -1376,6 +1426,10 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
+                        // Account deletion must not leave a stale local PIN behind.
+                        com.example.data.SecurePrefsManager.clearAppLock(context)
+                        appLockEnabled = false
+                        appLockBiometricEnabled = false
                         onDeleteAccount()
                     }
                 ) {
@@ -2133,6 +2187,54 @@ fun SettingsScreen(
                     SettingsItem(icon = Icons.AutoMirrored.Filled.ExitToApp, title = strings.logout, onClick = { showLogoutDialog = true })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                     SettingsItem(icon = Icons.Default.DeleteForever, title = strings.deleteAccount, titleColor = HexDanger, onClick = { showDeleteDialog = true })
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 3.2 SECURITY & PRIVACY: app lock (PIN + biometrics) and screenshot protection
+            HexSectionHeader(title = if (isRu) "Безопасность и приватность" else "Security & Privacy")
+            HexCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                containerColor = HexDarkSurface,
+                borderColor = HexDarkBorder
+            ) {
+                Column {
+                    SettingsToggleItem(
+                        icon = Icons.Default.Lock,
+                        title = if (isRu) "Блокировка приложения" else "App lock",
+                        subtitle = if (isRu) "Запрашивать PIN или биометрию при запуске и возврате в приложение"
+                            else "Require PIN or biometrics on launch and when returning to the app",
+                        checked = appLockEnabled,
+                        onCheckedChange = { onAppLockToggle(it) }
+                    )
+                    if (appLockEnabled) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                        SettingsToggleItem(
+                            icon = Icons.Default.Fingerprint,
+                            title = if (isRu) "Использовать биометрию" else "Use biometrics",
+                            subtitle = if (biometricAvailable) {
+                                if (isRu) "Разблокировка отпечатком или лицом" else "Unlock with fingerprint or face"
+                            } else {
+                                if (isRu) "Биометрия недоступна на устройстве" else "Biometrics are not available on this device"
+                            },
+                            checked = appLockBiometricEnabled && biometricAvailable,
+                            enabled = biometricAvailable,
+                            onCheckedChange = { enabled ->
+                                appLockBiometricEnabled = enabled
+                                com.example.security.AppLockManager.setBiometricEnabled(context, enabled)
+                            }
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                    SettingsToggleItem(
+                        icon = Icons.Default.VisibilityOff,
+                        title = if (isRu) "Запрещать скриншоты" else "Block screenshots",
+                        subtitle = if (isRu) "Скрывать содержимое в недавних приложениях и блокировать снимки экрана"
+                            else "Hide content in recent apps and block screenshots and screen recording",
+                        checked = blockScreenshotsEnabled,
+                        onCheckedChange = { applyBlockScreenshots(it) }
+                    )
                 }
             }
 
@@ -2962,4 +3064,185 @@ private fun ThemeSwatch(
             color = if (selected) HexTextPrimary else HexTextSecondary
         )
     }
+}
+
+/**
+ * Settings row with a trailing Switch, styled like [SettingsItem].
+ */
+@Composable
+private fun SettingsToggleItem(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) HexTextSecondary else HexTextTertiary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(18.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) HexTextPrimary else HexTextSecondary
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    color = HexTextSecondary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
+    }
+}
+
+/**
+ * Two-step PIN setup dialog for the app lock: enter a 4-6 digit PIN, then
+ * repeat it. Only a salted PBKDF2 hash is stored (see AppLockManager).
+ */
+@Composable
+private fun AppLockPinSetupDialog(
+    isRussian: Boolean,
+    onDismiss: () -> Unit,
+    onPinSet: () -> Unit
+) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) } // 0 = enter, 1 = confirm
+    var firstPin by remember { mutableStateOf("") }
+    var pinInput by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    fun submit() {
+        if (saving) return
+        if (!com.example.security.AppLockManager.isValidPin(pinInput)) {
+            error = if (isRussian) "PIN должен состоять из 4–6 цифр" else "PIN must be 4 to 6 digits"
+            return
+        }
+        if (step == 0) {
+            firstPin = pinInput
+            pinInput = ""
+            error = null
+            step = 1
+            return
+        }
+        if (pinInput != firstPin) {
+            step = 0
+            firstPin = ""
+            pinInput = ""
+            error = if (isRussian) "PIN-коды не совпадают. Попробуйте снова." else "PINs do not match. Try again."
+            return
+        }
+        val candidate = pinInput
+        saving = true
+        error = null
+        scope.launch {
+            val stored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.example.security.AppLockManager.setPin(context, candidate)
+            }
+            saving = false
+            firstPin = ""
+            pinInput = ""
+            if (stored) {
+                onPinSet()
+            } else {
+                step = 0
+                error = if (isRussian) "Не удалось сохранить PIN" else "Failed to save PIN"
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = {
+            Text(
+                text = if (isRussian) "Настройка PIN-кода" else "Set up PIN",
+                fontWeight = FontWeight.Medium
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = when (step) {
+                        0 -> if (isRussian) "Введите PIN из 4–6 цифр" else "Enter a 4–6 digit PIN"
+                        else -> if (isRussian) "Повторите PIN" else "Confirm your PIN"
+                    },
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { input ->
+                        if (!saving) {
+                            pinInput = input.filter { it.isDigit() }.take(6)
+                            if (error != null) error = null
+                        }
+                    },
+                    label = { Text(if (isRussian) "PIN" else "PIN") },
+                    singleLine = true,
+                    enabled = !saving,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error != null) {
+                    Text(
+                        text = error ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp
+                    )
+                }
+                Text(
+                    text = if (isRussian) {
+                        "PIN хранится в зашифрованном виде (PBKDF2 + соль) и не покидает устройство."
+                    } else {
+                        "The PIN is stored encrypted (PBKDF2 + salt) and never leaves the device."
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { submit() },
+                enabled = !saving && pinInput.length >= com.example.security.AppLockManager.PIN_MIN_LENGTH
+            ) {
+                Text(
+                    if (step == 0) (if (isRussian) "Далее" else "Next")
+                    else (if (isRussian) "Сохранить" else "Save")
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (!saving) onDismiss() }) {
+                Text(strings.cancel)
+            }
+        }
+    )
 }

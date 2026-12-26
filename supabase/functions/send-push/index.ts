@@ -1,8 +1,12 @@
 // Push sender: delivers a CONTENT-FREE data ping via FCM HTTP v1. Message
-// bodies stay end-to-end encrypted in Supabase — Firebase only learns "ping".
-// Caller must be authenticated (their JWT); the recipient token is looked up
-// server-side with the service role. FCM_SERVICE_ACCOUNT_JSON secret holds
-// the full Firebase service-account JSON for OAuth2 RS256 exchange.
+// bodies stay end-to-end encrypted in Supabase — Firebase only learns
+// {"kind": "message"|"call"} and the device token; no sender name/UID, recipient
+// UUID or message text is forwarded to FCM. The `recipient` in the caller's
+// request body is used only server-side to look up the device token and enforce
+// per-pair rate limiting. Caller must be authenticated (their JWT); the
+// recipient token is looked up server-side with the service role.
+// FCM_SERVICE_ACCOUNT_JSON secret holds the full Firebase service-account JSON
+// for OAuth2 RS256 exchange.
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -64,7 +68,7 @@ async function requireUser(req: Request): Promise<string | null> {
   }
 }
 
-Deno.serve(async (req) => {
+export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "POST only" }), { status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -114,21 +118,8 @@ Deno.serve(async (req) => {
     console.warn("push rate limit unavailable:", _rlErr);
     return new Response(JSON.stringify({ error: "Rate limiter unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-  // SECURITY: the display name shown in the push title comes from the caller's own
-  // profile row, never from the request body — a caller must not be able to spoof
-  // "Incoming call" from an arbitrary name.
-  let fromName = "HexShard";
-  try {
-    const { data: callerProfile } = await admin
-      .from("profiles")
-      .select("display_name, username")
-      .eq("id", uid)
-      .maybeSingle();
-    const serverName = String(callerProfile?.display_name || callerProfile?.username || "").trim();
-    if (serverName) fromName = serverName.slice(0, 64);
-  } catch (_nameErr) {
-    // Fall back to the generic label; never the client-supplied string.
-  }
+  // S-10: no sender profile lookup — the ping carries no sender identity or
+  // display name, so there is nothing a caller could spoof into a title.
   const { data: devRow, error } = await admin
     .from("devices")
     .select("fcm_token, platform")
@@ -155,9 +146,9 @@ Deno.serve(async (req) => {
   const payload = {
     message: {
       token,
-      // `recipient` lets the client drop pings addressed to a previous account
-      // after an account switch; it is an opaque UUID, never message content.
-      data: { kind, fromUid: uid, fromName, recipient },
+      // S-10: content-free by design. Only the ping kind reaches Firebase;
+      // sender name/UID, recipient UUID and message text stay on our server/device.
+      data: { kind },
       android: { priority: kind === "call" ? "high" : "normal" },
     },
   };
@@ -175,8 +166,12 @@ Deno.serve(async (req) => {
     status: ok ? 200 : 502,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-});
+}
 
 function createService() {
   return createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+}
+
+if (Deno.env.get("HEXSHARD_SKIP_SERVE") !== "1") {
+  Deno.serve(handler);
 }

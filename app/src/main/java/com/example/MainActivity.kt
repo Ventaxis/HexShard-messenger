@@ -18,10 +18,16 @@ import com.example.ui.theme.SpotifyGreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.calls.CallManager
+import com.example.data.SecurePrefsManager
+import com.example.security.AppLockManager
+import com.example.security.AppLockScreen
+import com.example.security.AppLockSession
 import com.example.ui.AppNavigator
 import com.example.ui.CallOverlay
 import com.example.ui.ChatViewModel
@@ -33,6 +39,11 @@ import com.example.ui.theme.AppIconManager
 import com.example.ui.theme.ThemeManager
 
 class MainActivity : ComponentActivity() {
+
+    // Privacy shield (S-1 / P2-4): true while the lock overlay must cover the
+    // whole app. Backed by Compose snapshot state so lifecycle callbacks can
+    // flip it from the main thread.
+    private var appLocked by mutableStateOf(false)
 
     // Android 13+ requires POST_NOTIFICATIONS at runtime; without this request
     // the manifest permission is never granted and no notification can appear.
@@ -48,13 +59,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Privacy shield: re-evaluate the lock whenever we come back to foreground.
+        try {
+            appLocked = AppLockManager.isLockEnabled(this) && !AppLockSession.isUnlocked()
+        } catch (_: Exception) {}
         // Returning from background/Doze: re-arm realtime and run a catch-up pass
         // so messages received while the WebSocket was down appear immediately.
         try { viewModel.onAppForeground() } catch (_: Exception) {}
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Screenshot protection can be toggled in Settings while the Activity stays
+        // resumed (same Activity hosts Settings), so apply it on every resume too.
+        try {
+            AppLockManager.applyScreenshotProtection(this, SecurePrefsManager.isBlockScreenshotsEnabled(this))
+        } catch (_: Exception) {}
+    }
+
     override fun onStop() {
         super.onStop()
+        // Lock the UI when the app actually leaves the foreground; a configuration
+        // change (rotation/theme) must not re-lock an already unlocked session.
+        if (!isChangingConfigurations) {
+            try {
+                if (AppLockManager.isLockEnabled(this)) {
+                    AppLockSession.markLocked()
+                    appLocked = true
+                }
+            } catch (_: Exception) {}
+        }
         try { viewModel.onAppBackground() } catch (_: Exception) {}
     }
 
@@ -70,6 +104,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Privacy shield: compute the initial lock state before the first frame
+        // (cold start with lock enabled -> locked; config recreation -> keep the
+        // process-local unlocked flag) and apply screenshot protection early.
+        try {
+            appLocked = AppLockManager.isLockEnabled(this) && !AppLockSession.isUnlocked()
+            AppLockManager.applyScreenshotProtection(this, SecurePrefsManager.isBlockScreenshotsEnabled(this))
+        } catch (_: Exception) {}
         handleIncomingIntent(intent)
         try {
             // Initialize Localization (defaults to English, persists user language choice)
@@ -109,8 +150,9 @@ class MainActivity : ComponentActivity() {
 
                 // Ask once for the Android 13+ notification permission after the
                 // UI is resumed (launching an ActivityResultLauncher from onCreate
-                // can race the lifecycle).
-                androidx.compose.runtime.LaunchedEffect(Unit) {
+                // can race the lifecycle). Deferred while the lock screen is up.
+                androidx.compose.runtime.LaunchedEffect(appLocked) {
+                    if (appLocked) return@LaunchedEffect
                     val prefs = com.example.data.SecurePrefsManager.getPrefs(this@MainActivity)
                     if (android.os.Build.VERSION.SDK_INT >= 33 &&
                         checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -143,62 +185,74 @@ class MainActivity : ComponentActivity() {
                         Surface(
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            AppNavigator(viewModel = viewModel)
-
-                            // Fullscreen call overlay rendered above all app content
-                            // (also while the user is inside a chat)
-                            CallOverlay()
-
-                            val currentPendingProfile by viewModel.pendingProfileConfirmation.collectAsState()
-                            currentPendingProfile?.let { p ->
-                                AlertDialog(
-                                    onDismissRequest = { viewModel.dismissPendingProfileConfirmation() },
-                                    title = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = SpotifyGreen)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(strings.scanQrTitle, fontWeight = FontWeight.Bold)
-                                        }
-                                    },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(
-                                                text = strings.serverVerifiedProfile.uppercase(),
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = SpotifyGreen
-                                            )
-                                            Text(text = p.displayName.ifBlank { "User" }, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                            Text(text = "ID: ${p.userId}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                                            if (p.hexNumber.isNotBlank()) {
-                                                Text(text = "Number: ${p.hexNumber}", fontSize = 12.sp, color = SpotifyGreen)
-                                            }
-                                            Text(
-                                                text = "E2E Key: ${p.publicKey.take(16)}...",
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace
-                                            )
-                                        }
-                                    },
-                                    confirmButton = {
-                                        Button(
-                                            onClick = {
-                                                viewModel.confirmAddContact(p) { success ->
-                                                    if (success) {
-                                                        Toast.makeText(this@MainActivity, "Contact added!", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Text(strings.addContact)
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { viewModel.dismissPendingProfileConfirmation() }) {
-                                            Text(strings.cancel)
-                                        }
+                            if (appLocked) {
+                                // Privacy shield: while locked the app content is
+                                // not composed at all, so chats/calls can never leak.
+                                AppLockScreen(
+                                    isRussian = currentLang == com.example.ui.AppLanguage.RUSSIAN,
+                                    onUnlocked = {
+                                        AppLockSession.markUnlocked()
+                                        appLocked = false
                                     }
                                 )
+                            } else {
+                                AppNavigator(viewModel = viewModel)
+
+                                // Fullscreen call overlay rendered above all app content
+                                // (also while the user is inside a chat)
+                                CallOverlay()
+
+                                val currentPendingProfile by viewModel.pendingProfileConfirmation.collectAsState()
+                                currentPendingProfile?.let { p ->
+                                    AlertDialog(
+                                        onDismissRequest = { viewModel.dismissPendingProfileConfirmation() },
+                                        title = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = SpotifyGreen)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(strings.scanQrTitle, fontWeight = FontWeight.Bold)
+                                            }
+                                        },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = strings.serverVerifiedProfile.uppercase(),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SpotifyGreen
+                                                )
+                                                Text(text = p.displayName.ifBlank { "User" }, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                                Text(text = "ID: ${p.userId}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                                if (p.hexNumber.isNotBlank()) {
+                                                    Text(text = "Number: ${p.hexNumber}", fontSize = 12.sp, color = SpotifyGreen)
+                                                }
+                                                Text(
+                                                    text = "E2E Key: ${p.publicKey.take(16)}...",
+                                                    fontSize = 11.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                onClick = {
+                                                    viewModel.confirmAddContact(p) { success ->
+                                                        if (success) {
+                                                            Toast.makeText(this@MainActivity, "Contact added!", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Text(strings.addContact)
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { viewModel.dismissPendingProfileConfirmation() }) {
+                                                Text(strings.cancel)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

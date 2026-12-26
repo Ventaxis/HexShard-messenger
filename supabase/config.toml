@@ -25,6 +25,9 @@ verify_jwt = false
 [functions.telegram-recovery]
 verify_jwt = false
 
+[functions.reset-password]
+verify_jwt = false
+
 [functions.ai-assistant]
 verify_jwt = false
 

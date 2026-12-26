@@ -15,7 +15,7 @@
 
 Privacy-first Android messenger: end-to-end encryption with hardware-bound keys,
 encrypted local storage, anonymous virtual identities, and a Supabase backend that
-only ever sees ciphertext.
+only ever sees ciphertext and minimal metadata.
 
 **[📥 Download the latest APK](https://github.com/Ventaxis/HexShard-messenger/releases/latest)**
 
@@ -29,19 +29,27 @@ only ever sees ciphertext.
 |---|---|---|
 | 🔒 | **End-to-End Encryption** | ECDH P-256 + AES-256-GCM + ECDSA SHA-256; private keys are **non-exportable, hardware-bound** (Android Keystore). Fail-closed: no exportable key, no backup |
 | 🧬 | **Encrypted at rest** | SQLCipher (AES-256) local database + EncryptedSharedPreferences, account-scoped |
-| 🕵️ | **Minimal third-party surface** | No analytics, no telemetry, no ads — Supabase backend; Firebase Cloud Messaging carries data-only notification pings (never message text; payload metadata is documented in `docs/SECURITY.md` S-10), and Google Play Services is used only for FCM and optional location sharing |
+| 🕵️ | **Minimal third-party surface** | No analytics, no telemetry, no ads — Supabase backend; Firebase Cloud Messaging carries data-only notification pings with only the ping kind (`{ kind }`, never message text, sender or recipient IDs — chat names are resolved locally from the encrypted database), and Google Play Services is used only for FCM and optional location sharing |
 | 📞 | **+999 virtual numbers** | Anonymous identities without a phone number or SIM |
 | 📨 | **Durable outbox** | Messages survive crashes, offline gaps and retries; idempotent delivery with tombstones |
-| 🛡️ | **Signature quarantine** | Messages failing peer-signature verification are never displayed — they raise a Security Alert |
+| 🛡️ | **Signature quarantine** | Messages failing peer-signature verification are withheld (content never displayed) and marked unverified |
 | 🤖 | **AI personas** | Ventaxis AI & HexShard AI served by server-governed edge functions on Groq, strict persona validation, per-user quotas |
 | 📡 | **Realtime sync** | Supabase WebSockets with paginated catch-up, per-page cursor checkpointing and token-refresh queueing |
+| 📞 | **1:1 P2P calls** | Audio-only WebRTC calls over private Supabase Realtime topics, with microphone foreground service, CallStyle notification, full-screen incoming intent and notification actions; STUN only (no TURN), no video yet |
+| 🚫 | **Block & report** | Server-enforced blocking (`blocked_users` + RLS + RPC + trigger guards on direct chats, messages and push) and in-app reporting with reasons; GROUP chats are not covered yet |
+| 🔐 | **App lock & privacy shield** | Optional PIN (PBKDF2-HmacSHA256) + platform biometrics on launch/background, and a toggle for FLAG_SECURE screenshot/recents protection |
+| 🔑 | **Password recovery** | Forgot-password flow via single-use Telegram recovery ticket to a new password, revoking sessions; requires a linked Telegram account |
+| 📎 | **Encrypted media** | Images, video, voice notes and files encrypted end-to-end (streaming AES-GCM, strict MIME allow-list); avatars and profile backgrounds are public by design |
+| ✅ | **Safety number** | Out-of-band key verification derived from both identity keys; follows the served outbound key and warns on key change |
+| ✈️ | **Telegram linking** | Optional @HexShardBot linking via a 6-digit challenge, and unlinking |
+| 🔄 | **Self-update & themes** | SHA-256 + pinned release-certificate verified APK updates from the official GitHub release; 4 crystal themes (dark/light) and 4 launcher icons |
 
 ## Architecture
 
 - **Client**: 100% Kotlin, single Activity, Jetpack Compose (Material 3), Room + SQLCipher (`sqlcipher-android` 4.22.0), manual Dagger `AppComponent`, CameraX, zxing, WebRTC 1.3.10; Android 12+ (minSdk 31 — hardware ECDH key agreement in Keystore); 64-bit native libraries are 16 KB page-size aligned
-- **Backend**: 12 Deno edge functions — Telegram auth (challenge/verify/recovery/unlink), virtual number reservation, AI proxy with quota, data-only push pings (no message text), account deletion, username/login sync, developer mode
+- **Backend**: 13 Deno edge functions — Telegram bot webhook + linking (challenge/verify/unlink) and recovery tickets + password reset, virtual numbers (reserve/confirm), AI proxy with quota, data-only push pings (kind only), account deletion, username update with login-email sync, developer mode
 - **Database**: PostgreSQL with strict RLS — every RPC is `auth.uid()`-checked; recovery uses dedicated single-use tickets
-- **CI/CD**: every push runs unit tests (Robolectric) + edge-function tests (Deno); every `v*` tag auto-publishes a GitHub Release with an installable APK
+- **CI/CD**: every push and PR to `main-fixed` runs unit tests (Robolectric) + edge-function tests (Deno); every `v*` tag (checked against `versionName` and a positive `versionCode`) auto-publishes a GitHub Release with an installable APK
 
 ## Security
 
@@ -54,9 +62,9 @@ single-use atomic challenges · independent security audits with no CRITICAL/HIG
 
 ## Testing
 
-- `app/src/test` — Robolectric unit tests (crypto safety, vault preservation, sync cursors, MIME policy, virtual number identity)
-- `supabase/functions/_tests` — Deno suite for the edge functions (persona validation, webhook auth, recovery tickets, rate limits)
-- Both suites run in CI on every push
+- `app/src/test` — 26 JUnit/Robolectric suites (crypto safety, vault preservation, safety number, sync cursors, MIME/legacy attachment policy, AI pipeline, call signaling, virtual number identity, deletion)
+- `supabase/functions/_tests` — 93 Deno tests for the edge functions (persona validation, webhook auth, recovery tickets, password reset, surface push payload, username update, account deletion, developer mode, rate limits)
+- Both suites run in CI on pushes/PRs to `main-fixed` and before every release
 
 ## License
 
