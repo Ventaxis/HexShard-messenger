@@ -9,6 +9,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.calls.CallManager
+import com.example.calls.CallState
 import com.example.data.SecurePrefsManager
 import com.example.network.supabase.SupabaseConfig
 import com.example.ui.AppLanguage
@@ -38,6 +40,13 @@ object PushManager {
     const val CHANNEL_MESSAGE = "hexshard_messages"
     const val CHANNEL_CALL = "hexshard_calls"
 
+    /**
+     * Stable id for the content-free FCM "incoming call" ping notification.
+     * Kept separate from CallForegroundService's foreground notification
+     * (4201) so the real call notification can replace/cancel it.
+     */
+    const val NOTIFICATION_ID_CALL = 4206
+
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
@@ -58,6 +67,19 @@ object PushManager {
     }
 
     suspend fun uploadToken(context: Context, token: String) {
+        try {
+            uploadTokenInternal(context, token)
+        } catch (e: Exception) {
+            // Never let an encrypted-prefs/SDK failure crash the caller's scope.
+            Timber.w(e, "Push token upload failed")
+            try {
+                SecurePrefsManager.getPrefs(context).edit().putString("fcm_token_pending", token).apply()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun uploadTokenInternal(context: Context, token: String) {
         val uid = SecurePrefsManager.getUserId(context)
         val accessToken = SecurePrefsManager.getSupabaseAccessToken(context)
         if (uid.isBlank() || accessToken.isBlank()) {
@@ -139,28 +161,38 @@ object PushManager {
     fun sendPing(context: Context, recipientUid: String, kind: String, fromName: String) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
-            val token = SecurePrefsManager.getSupabaseAccessToken(context)
-            val anonKey = SupabaseConfig.getAnonKey(context)
-            val baseUrl = SupabaseConfig.getBaseUrl()
-            if (token.isBlank() || baseUrl.isBlank()) return@launch
-            val payload = JSONObject()
-                .put("recipient", recipientUid)
-                .put("kind", kind)
-            val request = Request.Builder()
-                .url("$baseUrl/functions/v1/send-push")
-                .header("apikey", anonKey)
-                .header("Authorization", "Bearer $token")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody("application/json".toMediaTypeOrNull()))
-                .build()
             try {
+                val token = SecurePrefsManager.getSupabaseAccessToken(context)
+                val anonKey = SupabaseConfig.getAnonKey(context)
+                val baseUrl = SupabaseConfig.getBaseUrl()
+                if (token.isBlank() || baseUrl.isBlank()) return@launch
+                val payload = JSONObject()
+                    .put("recipient", recipientUid)
+                    .put("kind", kind)
+                val request = Request.Builder()
+                    .url("$baseUrl/functions/v1/send-push")
+                    .header("apikey", anonKey)
+                    .header("Authorization", "Bearer $token")
+                    .header("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody("application/json".toMediaTypeOrNull()))
+                    .build()
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) Timber.w("Push ping ($kind): HTTP ${resp.code}")
                 }
             } catch (e: Exception) {
+                // Covers both request failures and encrypted-prefs/SDK failures.
                 Timber.w(e, "Push ping failed")
             }
         }
+    }
+
+    /** True while the calls layer already owns a live-call UI/notification. */
+    internal fun isCallUiActive(): Boolean = when (CallManager.state.value) {
+        is CallState.Ringing,
+        is CallState.Calling,
+        is CallState.Active -> true
+        is CallState.Idle,
+        is CallState.Ended -> false
     }
 
     fun showLocalNotification(context: Context, channelId: String, title: String, text: String) {
@@ -189,7 +221,16 @@ object PushManager {
             .setPriority(if (channelId == CHANNEL_CALL) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
-        nm.notify(System.currentTimeMillis().toInt(), notification)
+        val notificationId = if (channelId == CHANNEL_CALL) {
+            NOTIFICATION_ID_CALL
+        } else {
+            System.currentTimeMillis().toInt()
+        }
+        try {
+            nm.notify(notificationId, notification)
+        } catch (e: Exception) {
+            Timber.w(e, "Local push notification rejected by system")
+        }
     }
 }
 
@@ -200,6 +241,15 @@ class HexShardMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        try {
+            handleMessage(message)
+        } catch (e: Exception) {
+            // An encrypted-prefs/Keystore failure must not crash the FCM worker.
+            Timber.w(e, "FCM message handling failed")
+        }
+    }
+
+    private fun handleMessage(message: RemoteMessage) {
         val data = message.data
         val kind = if (data["kind"] == "call") "call" else "message"
         val context = applicationContext
@@ -222,32 +272,40 @@ class HexShardMessagingService : FirebaseMessagingService() {
         // if nothing unread is there yet, show a generic, content-free title.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
-            val foundName = try {
-                withTimeoutOrNull(1500L) { repo?.getLatestUnreadChatName() }
+            try {
+                val foundName = try {
+                    withTimeoutOrNull(1500L) { repo?.getLatestUnreadChatName() }
+                } catch (e: Exception) {
+                    Timber.w(e, "Unread chat lookup for push title failed")
+                    null
+                }
+                val chatName = foundName?.takeIf { it.isNotBlank() }
+                val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
+                if (kind == "call") {
+                    // If signaling already delivered the offer, the calls layer shows
+                    // the real CallStyle notification — do not stack a second alert.
+                    if (!PushManager.isCallUiActive()) {
+                        PushManager.showLocalNotification(
+                            context, PushManager.CHANNEL_CALL,
+                            if (isRu) "Входящий звонок" else "Incoming call",
+                            chatName ?: "HexShard"
+                        )
+                    }
+                } else if (chatName != null) {
+                    PushManager.showLocalNotification(
+                        context, PushManager.CHANNEL_MESSAGE,
+                        chatName,
+                        if (isRu) "Новое сообщение" else "New message"
+                    )
+                } else {
+                    PushManager.showLocalNotification(
+                        context, PushManager.CHANNEL_MESSAGE,
+                        if (isRu) "Новое сообщение" else "New message",
+                        "HexShard"
+                    )
+                }
             } catch (e: Exception) {
-                Timber.w(e, "Unread chat lookup for push title failed")
-                null
-            }
-            val chatName = foundName?.takeIf { it.isNotBlank() }
-            val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
-            if (kind == "call") {
-                PushManager.showLocalNotification(
-                    context, PushManager.CHANNEL_CALL,
-                    if (isRu) "Входящий звонок" else "Incoming call",
-                    chatName ?: "HexShard"
-                )
-            } else if (chatName != null) {
-                PushManager.showLocalNotification(
-                    context, PushManager.CHANNEL_MESSAGE,
-                    chatName,
-                    if (isRu) "Новое сообщение" else "New message"
-                )
-            } else {
-                PushManager.showLocalNotification(
-                    context, PushManager.CHANNEL_MESSAGE,
-                    if (isRu) "Новое сообщение" else "New message",
-                    "HexShard"
-                )
+                Timber.w(e, "Push notification failed")
             }
         }
     }

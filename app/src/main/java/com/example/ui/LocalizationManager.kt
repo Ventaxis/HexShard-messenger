@@ -82,6 +82,25 @@ interface AppStringsExtras {
     val messageSignatureInvalid: String
     val waitingForSenderKey: String
     val messageDecryptFailed: String
+    val blockAction: String
+    val unblockAction: String
+    val reportAction: String
+    val chatActionsMenu: String
+    val blockConfirmTitle: String
+    val unblockConfirmTitle: String
+    val blockConfirmBody: String
+    val unblockConfirmBody: String
+    val blockedBannerMessage: String
+    val blockedInputHint: String
+    val reportChooseReason: String
+    val reportReasonSpam: String
+    val reportReasonAbuse: String
+    val reportReasonScam: String
+    val reportReasonImpersonation: String
+    val reportReasonOther: String
+    val reportDetailsLabel: String
+    val reportDetailsPlaceholder: String
+    val reportSubmitAction: String
 }
 
 data class AppStringsExtrasData(
@@ -145,7 +164,26 @@ data class AppStringsExtrasData(
     override val sendLocationAction: String,
     override val messageSignatureInvalid: String,
     override val waitingForSenderKey: String,
-    override val messageDecryptFailed: String
+    override val messageDecryptFailed: String,
+    override val blockAction: String,
+    override val unblockAction: String,
+    override val reportAction: String,
+    override val chatActionsMenu: String,
+    override val blockConfirmTitle: String,
+    override val unblockConfirmTitle: String,
+    override val blockConfirmBody: String,
+    override val unblockConfirmBody: String,
+    override val blockedBannerMessage: String,
+    override val blockedInputHint: String,
+    override val reportChooseReason: String,
+    override val reportReasonSpam: String,
+    override val reportReasonAbuse: String,
+    override val reportReasonScam: String,
+    override val reportReasonImpersonation: String,
+    override val reportReasonOther: String,
+    override val reportDetailsLabel: String,
+    override val reportDetailsPlaceholder: String,
+    override val reportSubmitAction: String
 ) : AppStringsExtras
 
 data class AppStrings(
@@ -700,7 +738,26 @@ val EnglishStrings = AppStrings(
         sendLocationAction = "Send Location",
         messageSignatureInvalid = "Message signature is invalid — content withheld.",
         waitingForSenderKey = "Waiting for the sender's encryption key…",
-        messageDecryptFailed = "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled)."
+        messageDecryptFailed = "This message could not be decrypted: the sender or device key changed (e.g. after the app was reinstalled).",
+        blockAction = "Block",
+        unblockAction = "Unblock",
+        reportAction = "Report",
+        chatActionsMenu = "Chat actions",
+        blockConfirmTitle = "Block this user?",
+        unblockConfirmTitle = "Unblock this user?",
+        blockConfirmBody = "They won't be able to message you.",
+        unblockConfirmBody = "They will be able to message you again.",
+        blockedBannerMessage = "You blocked this user. They can't message you",
+        blockedInputHint = "You blocked this user. Unblock them to send messages",
+        reportChooseReason = "Choose a reason",
+        reportReasonSpam = "Spam",
+        reportReasonAbuse = "Abuse",
+        reportReasonScam = "Scam",
+        reportReasonImpersonation = "Impersonation",
+        reportReasonOther = "Other",
+        reportDetailsLabel = "Details (optional)",
+        reportDetailsPlaceholder = "Describe the issue...",
+        reportSubmitAction = "Send"
     )
 )
 
@@ -1008,7 +1065,26 @@ val RussianStrings = AppStrings(
         sendLocationAction = "Отправить геопозицию",
         messageSignatureInvalid = "Подпись сообщения недействительна — содержимое скрыто.",
         waitingForSenderKey = "Ожидаем ключ шифрования отправителя…",
-        messageDecryptFailed = "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения)."
+        messageDecryptFailed = "Не удалось расшифровать сообщение: ключ отправителя или устройства изменился (например, после переустановки приложения).",
+        blockAction = "Заблокировать",
+        unblockAction = "Разблокировать",
+        reportAction = "Пожаловаться",
+        chatActionsMenu = "Действия с чатом",
+        blockConfirmTitle = "Заблокировать пользователя?",
+        unblockConfirmTitle = "Разблокировать пользователя?",
+        blockConfirmBody = "Он не сможет писать вам.",
+        unblockConfirmBody = "Пользователь снова сможет писать вам.",
+        blockedBannerMessage = "Вы заблокировали пользователя. Он не может писать вам",
+        blockedInputHint = "Вы заблокировали пользователя. Разблокируйте, чтобы писать сообщения",
+        reportChooseReason = "Выберите причину",
+        reportReasonSpam = "Спам",
+        reportReasonAbuse = "Оскорбления",
+        reportReasonScam = "Мошенничество",
+        reportReasonImpersonation = "Выдаёт себя за другого",
+        reportReasonOther = "Другое",
+        reportDetailsLabel = "Подробности (необязательно)",
+        reportDetailsPlaceholder = "Опишите проблему...",
+        reportSubmitAction = "Отправить"
     )
 )
 

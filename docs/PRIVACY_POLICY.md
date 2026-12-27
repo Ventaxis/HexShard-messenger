@@ -1,6 +1,6 @@
 # Privacy Policy / Политика конфиденциальности — HexShard Messenger
 
-**Effective date / Дата вступления в силу: 2026-11-08. Operator / Оператор: Ventaxis Corp ("we" / «мы»).**
+**Effective date / Дата вступления в силу: 2026-12-27. Operator / Оператор: Ventaxis Corp ("we" / «мы»).**
 
 ---
 
@@ -20,13 +20,15 @@
 
 **7. Восстановление аккаунта.** Если ты привязал Telegram, ты можешь запросить одноразовый тикет восстановления. Мы храним только SHA-256-хэш тикета, привязанный к аккаунту, с ограниченным сроком действия.
 
-**8. Удаление.** Ты можешь удалить аккаунт целиком (Настройки → Удалить аккаунт): с сервера удаляются профиль, чаты, вложения и ключи; локальная база шифруется и очищается отдельно. Отдельные чаты можно удалить «для себя» или «для обоих» (см. описание функции в приложении).
+**8. Блокировки и жалобы.** Ты можешь заблокировать пользователя — сервер хранит пару идентификаторов (кто заблокировал, кого и когда), чтобы прекратить доставку сообщений и уведомлений. При жалобе на сервере сохраняются идентификатор заявителя, идентификатор нарушителя, причина, текст подробностей (до 2000 символов), время подачи и, если жалоба на сообщение, идентификатор сообщения. Текст жалобы хранится на сервере в открытом виде (не E2EE), потому что его должен прочитать модератор; другие пользователи жалобы не видят. Разбор жалоб выполняют уполномоченные администраторы через отдельную защищённую функцию с журналом аудита. Список заблокированных тобой пользователей доступен только тебе.
 
-**9. Права субъекта данных.** Соответствуя GDPR и ФЗ-152 «О персональных данных» по применимому объёму: ты имеешь право на доступ, исправление, удаление (реализовано функцией удаления аккаунта), ограничение обработки и отзыв согласия (прекращение использования сервиса). Запросы: через контакты в разделе «О приложении».
+**9. Удаление.** Ты можешь удалить аккаунт целиком (Настройки → Удалить аккаунт): с сервера удаляются профиль, чаты, вложения и ключи; локальная база шифруется и очищается отдельно. Отдельные чаты можно удалить «для себя» или «для обоих» (см. описание функции в приложении).
 
-**10. Возраст.** Сервис не предназначен для лиц младше 16 лет (или возраста, установленного законом твоей страны). Если нам станет известно об аккаунте младше этого возраста, он будет удалён.
+**10. Права субъекта данных.** Соответствуя GDPR и ФЗ-152 «О персональных данных» по применимому объёму: ты имеешь право на доступ, исправление, удаление (реализовано функцией удаления аккаунта), ограничение обработки и отзыв согласия (прекращение использования сервиса). Запросы: через контакты в разделе «О приложении».
 
-**11. Изменения политики.** Мы можем обновлять эту политику; актуальная версия всегда в репозитории проекта. Существенные изменения анонсируются в релизах.
+**11. Возраст.** Сервис не предназначен для лиц младше 16 лет (или возраста, установленного законом твоей страны). Если нам станет известно об аккаунте младше этого возраста, он будет удалён.
+
+**12. Изменения политики.** Мы можем обновлять эту политику; актуальная версия всегда в репозитории проекта. Существенные изменения анонсируются в релизах.
 
 ---
 
@@ -46,10 +48,12 @@
 
 **7. Account recovery.** If Telegram is bound to your account you may request a one-time recovery ticket. We store only the SHA-256 hash of the ticket, bound to the account, with a limited lifetime.
 
-**8. Deletion.** You may delete your entire account (Settings → Delete Account): profile, chats, attachments and keys are removed server-side; the local database is encrypted and wiped separately. Individual chats can be deleted "for me" or "for both" (see the in-app feature description).
+**8. Blocking and reports.** You can block a user — the server stores the identifier pair (who blocked whom and when) to stop delivery of messages and notifications. When you submit a report, the server stores the reporter ID, the reported user's ID, the reason, the free-text details (up to 2000 characters), the submission time and, for a message report, the message identifier. Report text is stored server-side in plaintext (not E2EE) because a moderator must be able to read it; other users cannot see your reports. Reports are reviewed by authorized administrators through a separate protected function with an audit log. Your blocked-users list is visible only to you.
 
-**9. Data subject rights.** Aligned with GDPR and, to the applicable extent, Russian Federal Law 152-FZ "On Personal Data": access, rectification, erasure (implemented by account deletion), restriction of processing, and withdrawal of consent (by ceasing to use the service). Requests: via the contacts in the About section.
+**9. Deletion.** You may delete your entire account (Settings → Delete Account): profile, chats, attachments and keys are removed server-side; the local database is encrypted and wiped separately. Individual chats can be deleted "for me" or "for both" (see the in-app feature description).
 
-**10. Age.** The service is not intended for persons under 16 (or the age required by your local law). Accounts known to be under that age will be removed.
+**10. Data subject rights.** Aligned with GDPR and, to the applicable extent, Russian Federal Law 152-FZ "On Personal Data": access, rectification, erasure (implemented by account deletion), restriction of processing, and withdrawal of consent (by ceasing to use the service). Requests: via the contacts in the About section.
 
-**11. Changes.** This policy may be updated; the current version always lives in the project repository. Material changes are announced in release notes.
+**11. Age.** The service is not intended for persons under 16 (or the age required by your local law). Accounts known to be under that age will be removed.
+
+**12. Changes.** This policy may be updated; the current version always lives in the project repository. Material changes are announced in release notes.

@@ -111,7 +111,6 @@ class MainActivity : ComponentActivity() {
             appLocked = AppLockManager.isLockEnabled(this) && !AppLockSession.isUnlocked()
             AppLockManager.applyScreenshotProtection(this, SecurePrefsManager.isBlockScreenshotsEnabled(this))
         } catch (_: Exception) {}
-        handleIncomingIntent(intent)
         try {
             // Initialize Localization (defaults to English, persists user language choice)
             LocalizationManager.init(this)
@@ -122,6 +121,10 @@ class MainActivity : ComponentActivity() {
 
             // Initialize the WebRTC call engine (factory + signaling bootstrap)
             CallManager.init(applicationContext)
+
+            // Resolve a profile deep link only after DI/localization/theme init —
+            // and inside the try so a malformed link can never crash onCreate.
+            handleIncomingIntent(intent)
 
             // Enable edge to edge drawing (safe statusBars and navigationBars)
             enableEdgeToEdge()

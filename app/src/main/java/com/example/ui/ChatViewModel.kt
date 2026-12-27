@@ -2,9 +2,11 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ConversationType
 import com.example.data.database.ChatEntity
 import com.example.data.database.ChatRepository
 import com.example.data.database.MessageEntity
+import com.example.data.database.getConversationType
 import com.example.data.database.isAiAssistant
 import com.example.data.database.isSavedMessages
 import com.example.data.repository.ModerationError
@@ -144,13 +146,23 @@ class ChatViewModel @Inject constructor(
     private val _viewingPeerProfile = MutableStateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?>(null)
     val viewingPeerProfile: StateFlow<com.example.data.repository.UserRepository.PeerProfileInfo?> = _viewingPeerProfile.asStateFlow()
 
-    // Block/report state for the peer profile currently on screen.
-    // null = unknown (profile just opened / no toggle yet), true = blocked by me.
+    // Block state for the peer currently on screen: the selected DIRECT chat or
+    // the opened profile (both share this flow). null = unknown / not loaded yet,
+    // true = blocked by me, false = not blocked.
     private val _peerBlocked = MutableStateFlow<Boolean?>(null)
     val peerBlocked: StateFlow<Boolean?> = _peerBlocked.asStateFlow()
 
     private val _moderationBusy = MutableStateFlow(false)
     val moderationBusy: StateFlow<Boolean> = _moderationBusy.asStateFlow()
+
+    // Known blocked state per normalized peer UUID for chat-list menu labels.
+    // Absent = unknown; the list refreshes it when a chat's long-press menu opens.
+    private val _blockedPeerIds = MutableStateFlow<Set<String>>(emptySet())
+    val blockedPeerIds: StateFlow<Set<String>> = _blockedPeerIds.asStateFlow()
+
+    // Normalized peer UUID of the selected chat (null for groups/AI/saved/legacy chats).
+    private val _selectedChatPeerId = MutableStateFlow<String?>(null)
+    private val blockStatusInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val moderationRepository by lazy {
         ModerationRepository(repository.context)
@@ -245,6 +257,15 @@ class ChatViewModel @Inject constructor(
                     safetyNumber = safetyNumber,
                     safetyNumberKeyChanged = keyChanged
                 )
+                // Bug fix: the profile must reflect an already-blocked peer.
+                if (ModerationPeerUuidRegex.matches(profile.id)) {
+                    moderationRepository.isBlockedByMe(profile.id).onSuccess { blocked ->
+                        if (_viewingPeerProfile.value?.id == profile.id) {
+                            _peerBlocked.value = blocked
+                        }
+                        cacheBlockState(profile.id, blocked)
+                    }
+                }
             } else {
                 _chatCreateError.value = "Не удалось загрузить профиль. Проверьте соединение и попробуйте снова."
             }
@@ -286,8 +307,22 @@ class ChatViewModel @Inject constructor(
     }
 
     fun dismissPeerProfile() {
+        val closedPeerId = _viewingPeerProfile.value?.id
         _viewingPeerProfile.value = null
-        _peerBlocked.value = null
+        val selectedPeerId = _selectedChatPeerId.value
+        when {
+            selectedPeerId == null -> _peerBlocked.value = null
+            // The profile belonged to the open chat's peer: keep its loaded state.
+            closedPeerId != null && selectedPeerId == moderationPeerKey(closedPeerId) -> Unit
+            else -> {
+                // Restore the open chat's own block state instead of leaking the profile's.
+                _peerBlocked.value = null
+                val selectedId = _selectedChatId.value
+                if (selectedId != null) {
+                    viewModelScope.launch { loadBlockStatusForSelectedChat(selectedId) }
+                }
+            }
+        }
     }
 
     /**
@@ -308,11 +343,35 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * Block/unblock toggle for the peer profile opened from [chat].
-     * Legacy chats that still carry a username in recipientId are resolved to a UUID first.
+     * Refreshes the blocked state of a DIRECT chat peer (e.g. when its long-press
+     * menu opens) so the menu can label the toggle correctly.
+     */
+    fun refreshBlockStatus(chat: ChatEntity) {
+        val peerId = chat.moderationPeerIdOrNull() ?: return
+        val key = moderationPeerKey(peerId)
+        if (!blockStatusInFlight.add(key)) return
+        viewModelScope.launch {
+            try {
+                moderationRepository.isBlockedByMe(peerId).onSuccess { blocked ->
+                    cacheBlockState(peerId, blocked)
+                    if (_selectedChatPeerId.value == key) {
+                        _peerBlocked.value = blocked
+                    }
+                }
+            } finally {
+                blockStatusInFlight.remove(key)
+            }
+        }
+    }
+
+    /**
+     * Block/unblock toggle for a chat row or its header menu. Uses the open
+     * profile / selected chat state when known; otherwise asks the server so a
+     * list action never flips the wrong state. Legacy chats that still carry a
+     * username in recipientId are resolved to a UUID first.
      */
     fun toggleBlockPeer(chat: ChatEntity) {
-        if (chat.isSavedMessages || chat.isAiAssistant) return
+        if (chat.isSavedMessages || chat.isAiAssistant || chat.getConversationType() != ConversationType.DIRECT) return
         val isRussian = isRussianUi()
         viewModelScope.launch {
             if (_moderationBusy.value) return@launch
@@ -321,7 +380,15 @@ class ChatViewModel @Inject constructor(
                 emitToast(if (isRussian) "Не удалось определить пользователя" else "Could not identify user")
                 return@launch
             }
-            if (_peerBlocked.value == true) {
+            val peerKey = moderationPeerKey(peerId)
+            val viewingPeerId = _viewingPeerProfile.value?.id
+            val currentlyBlocked = when {
+                _selectedChatPeerId.value == peerKey || viewingPeerId?.equals(peerId, ignoreCase = true) == true ->
+                    _peerBlocked.value ?: moderationRepository.isBlockedByMe(peerId).getOrNull()
+                peerKey in _blockedPeerIds.value -> true
+                else -> moderationRepository.isBlockedByMe(peerId).getOrNull()
+            }
+            if (currentlyBlocked == true) {
                 runUnblockAction(peerId, isRussian)
             } else {
                 runBlockAction(peerId, isRussian)
@@ -329,16 +396,49 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** Sends a report for [userId] with a whitelisted [reason] code and optional [details]. */
-    fun reportPeer(userId: String, reason: String, details: String) {
-        val target = userId.trim()
+    /**
+     * Sends a report for [userId] with a whitelisted [reason] code, optional [details]
+     * and an optional [messageId] of the reported message when the report came from
+     * a message's long-press menu.
+     */
+    fun reportPeer(userId: String, reason: String, details: String, messageId: String? = null) {
+        submitPeerReport(
+            target = userId.trim(),
+            reason = reason,
+            details = details,
+            messageId = messageId,
+            isRussian = isRussianUi()
+        )
+    }
+
+    /** Report from a chat row / header / message menu; resolves legacy peer ids first. */
+    fun reportPeerForChat(chat: ChatEntity, reason: String, details: String, messageId: String? = null) {
+        if (chat.isSavedMessages || chat.isAiAssistant || chat.getConversationType() != ConversationType.DIRECT) return
+        val isRussian = isRussianUi()
+        viewModelScope.launch {
+            val peerId = resolveModerationPeerId(chat)
+            if (peerId == null) {
+                emitToast(if (isRussian) "Не удалось определить пользователя" else "Could not identify user")
+                return@launch
+            }
+            submitPeerReport(peerId, reason, details, messageId, isRussian)
+        }
+    }
+
+    private fun submitPeerReport(
+        target: String,
+        reason: String,
+        details: String,
+        messageId: String?,
+        isRussian: Boolean
+    ) {
         val cleanReason = reason.trim()
         val cleanDetails = details.trim()
-        val isRussian = isRussianUi()
+        val cleanMessageId = messageId?.trim()?.takeIf { it.isNotEmpty() }
         viewModelScope.launch {
             performModerationAction(
                 isRussian = isRussian,
-                action = { moderationRepository.reportUser(target, cleanReason, cleanDetails) },
+                action = { moderationRepository.reportUser(target, cleanReason, cleanDetails, cleanMessageId) },
                 onSuccess = { emitToast(if (isRussian) "Жалоба отправлена" else "Report sent") }
             )
         }
@@ -351,12 +451,34 @@ class ChatViewModel @Inject constructor(
         return resolvePeerProfile(chat)?.id?.takeIf { UUID_REGEX.matches(it) }
     }
 
+    private suspend fun loadBlockStatusForSelectedChat(chatId: Int?) {
+        _selectedChatPeerId.value = null
+        if (chatId == null) {
+            _peerBlocked.value = null
+            return
+        }
+        val peerId = repository.getChatById(chatId)?.moderationPeerIdOrNull()
+        if (peerId == null) {
+            _peerBlocked.value = null
+            return
+        }
+        val key = moderationPeerKey(peerId)
+        _selectedChatPeerId.value = key
+        _peerBlocked.value = null
+        moderationRepository.isBlockedByMe(peerId).onSuccess { blocked ->
+            cacheBlockState(peerId, blocked)
+            if (_selectedChatPeerId.value == key) {
+                _peerBlocked.value = blocked
+            }
+        }
+    }
+
     private suspend fun runBlockAction(peerId: String, isRussian: Boolean) {
         performModerationAction(
             isRussian = isRussian,
             action = { moderationRepository.blockUser(peerId) },
             onSuccess = {
-                _peerBlocked.value = true
+                applyBlockState(peerId, blocked = true)
                 emitToast(if (isRussian) "Пользователь заблокирован" else "User blocked")
             }
         )
@@ -367,10 +489,28 @@ class ChatViewModel @Inject constructor(
             isRussian = isRussian,
             action = { moderationRepository.unblockUser(peerId) },
             onSuccess = {
-                _peerBlocked.value = false
+                applyBlockState(peerId, blocked = false)
                 emitToast(if (isRussian) "Пользователь разблокирован" else "User unblocked")
             }
         )
+    }
+
+    /** Updates the chat-list cache and [peerBlocked] only when that peer is on screen. */
+    private fun applyBlockState(peerId: String, blocked: Boolean) {
+        cacheBlockState(peerId, blocked)
+        val key = moderationPeerKey(peerId)
+        val isSelectedPeer = _selectedChatPeerId.value == key
+        val isViewingPeer = _viewingPeerProfile.value?.id?.equals(peerId, ignoreCase = true) == true
+        if (isSelectedPeer || isViewingPeer) {
+            _peerBlocked.value = blocked
+        }
+    }
+
+    private fun cacheBlockState(peerId: String, blocked: Boolean) {
+        val key = moderationPeerKey(peerId)
+        _blockedPeerIds.update { current ->
+            if (blocked) current + key else current - key
+        }
     }
 
     private suspend fun performModerationAction(
@@ -456,6 +596,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 initializeMessageWindow(id)
+                loadBlockStatusForSelectedChat(id)
             }
         }
     }

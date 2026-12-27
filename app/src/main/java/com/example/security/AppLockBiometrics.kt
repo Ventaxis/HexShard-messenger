@@ -36,7 +36,7 @@ object AppLockBiometrics {
         onError: () -> Unit
     ) {
         try {
-            val prompt = BiometricPrompt.Builder(activity)
+            val builder = BiometricPrompt.Builder(activity)
                 .setTitle(if (isRussian) "Разблокировка HexShard" else "Unlock HexShard")
                 .setSubtitle(
                     if (isRussian) "Подтвердите личность, чтобы продолжить"
@@ -46,7 +46,12 @@ object AppLockBiometrics {
                     if (isRussian) "Использовать PIN" else "Use PIN",
                     activity.mainExecutor
                 ) { _, _ -> onError() }
-                .build()
+            // Match isAvailable(): canAuthenticate(BIOMETRIC_WEAK). Without an
+            // explicit authenticator set, the platform prompt defaults to
+            // BIOMETRIC_STRONG when a negative button is present, so a weak-only
+            // face unlock would make every prompt fail immediately.
+            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            val prompt = builder.build()
             prompt.authenticate(
                 cancellationSignal,
                 activity.mainExecutor,

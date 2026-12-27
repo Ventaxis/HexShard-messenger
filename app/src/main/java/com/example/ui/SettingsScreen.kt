@@ -107,6 +107,7 @@ fun SettingsScreen(
     var showAiSettings by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showBlockedUsers by remember { mutableStateOf(false) }
     var showTelegramDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
     var showScanQrDialog by remember { mutableStateOf(false) }
@@ -1444,6 +1445,13 @@ fun SettingsScreen(
         )
     }
 
+    if (showBlockedUsers) {
+        BlockedUsersDialogHost(
+            isRussian = isRu,
+            onDismiss = { showBlockedUsers = false }
+        )
+    }
+
     if (showQrDialog) {
         var qrToken by remember { mutableStateOf<String?>(null) }
         var isGeneratingToken by remember { mutableStateOf(false) }
@@ -2183,6 +2191,12 @@ fun SettingsScreen(
                     SettingsItem(icon = Icons.Default.Lock, title = strings.privacySecurity, onClick = { showPrivacyDialog = true })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                     SettingsItem(icon = Icons.Default.Notifications, title = strings.notifications, onClick = { showNotificationsDialog = true })
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                    SettingsItem(
+                        icon = Icons.Default.Block,
+                        title = if (isRu) "Заблокированные" else "Blocked",
+                        onClick = { showBlockedUsers = true }
+                    )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                     SettingsItem(icon = Icons.AutoMirrored.Filled.ExitToApp, title = strings.logout, onClick = { showLogoutDialog = true })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)

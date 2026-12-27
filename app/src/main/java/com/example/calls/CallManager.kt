@@ -10,6 +10,7 @@ import com.example.data.SecurePrefsManager
 import com.example.data.ConversationType
 import com.example.data.database.ChatEntity
 import com.example.data.database.getConversationType
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +65,10 @@ object CallManager {
     private val callDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "hexshard-calls")
     }.asCoroutineDispatcher()
-    private val scope = CoroutineScope(SupervisorJob() + callDispatcher)
+    private val callExceptionHandler = CoroutineExceptionHandler { _, e ->
+        Timber.e(e, "Unhandled exception in call scope")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + callDispatcher + callExceptionHandler)
 
     private val _state = MutableStateFlow<CallState>(CallState.Idle)
     val state: StateFlow<CallState> = _state.asStateFlow()
@@ -106,9 +110,14 @@ object CallManager {
         set(value) {
             field = value
             // Buffer one event while the Activity is being recreated, flush on set.
-            pendingCallEvent?.let { pending ->
-                pendingCallEvent = null
-                value?.invoke(pending.first, pending.second, pending.third)
+            val pending = pendingCallEvent
+            if (pending != null && value != null) {
+                try {
+                    value.invoke(pending.first, pending.second, pending.third)
+                    pendingCallEvent = null
+                } catch (e: Exception) {
+                    Timber.w(e, "onCallEvent handler failed")
+                }
             }
         }
     private var pendingCallEvent: Triple<String, Boolean, Boolean>? = null
@@ -217,7 +226,15 @@ object CallManager {
                 endCall("audio_init_failed", sendBye = false)
                 return@launch
             }
-            attachLocalAudio(pc)
+            try {
+                attachLocalAudio(pc)
+            } catch (e: Exception) {
+                // A failed mic track must end the call instead of leaving the
+                // state machine stuck in Calling with no audio.
+                Timber.e(e, "Failed to attach local audio")
+                endCall("audio_init_failed", sendBye = false)
+                return@launch
+            }
 
             val offerConstraints = MediaConstraints().apply {
                 mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -270,7 +287,15 @@ object CallManager {
                 endCall("audio_init_failed", sendBye = false)
                 return@launch
             }
-            attachLocalAudio(pc)
+            try {
+                attachLocalAudio(pc)
+            } catch (e: Exception) {
+                // A failed mic track must end the call instead of leaving the
+                // state machine stuck in Calling with no audio.
+                Timber.e(e, "Failed to attach local audio")
+                endCall("audio_init_failed", sendBye = false)
+                return@launch
+            }
 
             if (setRemoteDescription(pc, remoteOffer) == null) {
                 endCall("connection_setup_failed", sendBye = false)
@@ -317,7 +342,12 @@ object CallManager {
     fun toggleMic() {
         val muted = !isMicMuted.value
         isMicMuted.value = muted
-        localAudioTrack?.setEnabled(!muted)
+        try {
+            localAudioTrack?.setEnabled(!muted)
+        } catch (e: Exception) {
+            // The track may be disposed concurrently by endCall() on the call thread.
+            Timber.w(e, "Failed to toggle microphone track")
+        }
     }
 
     fun toggleSpeaker() {
@@ -733,10 +763,18 @@ object CallManager {
                 val unanswered = (preState is CallState.Ringing) ||
                     (preState is CallState.Calling && !firedAnswered && reason == "call_ended")
                 if (unanswered) {
-                val handler = onCallEvent
-                if (handler != null) handler(firedPeer, firedIncoming, firedAnswered)
-                else pendingCallEvent = Triple(firedPeer, firedIncoming, firedAnswered)
-            }
+                    val handler = onCallEvent
+                    if (handler != null) {
+                        try {
+                            handler(firedPeer, firedIncoming, firedAnswered)
+                        } catch (e: Exception) {
+                            Timber.w(e, "onCallEvent handler failed; buffering event")
+                            pendingCallEvent = Triple(firedPeer, firedIncoming, firedAnswered)
+                        }
+                    } else {
+                        pendingCallEvent = Triple(firedPeer, firedIncoming, firedAnswered)
+                    }
+                }
             }
             peerUid = ""
             _state.value = CallState.Ended(reason)

@@ -204,6 +204,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
             val aiErrorState by viewModel.aiErrorState.collectAsStateWithLifecycle()
             val viewingPeerProfile by viewModel.viewingPeerProfile.collectAsStateWithLifecycle()
             val peerBlocked by viewModel.peerBlocked.collectAsStateWithLifecycle()
+            val blockedPeerIds by viewModel.blockedPeerIds.collectAsStateWithLifecycle()
             val moderationBusy by viewModel.moderationBusy.collectAsStateWithLifecycle()
             viewingPeerProfile?.let { profile ->
                 PeerProfileDialog(
@@ -240,7 +241,12 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                         onNavigateToSettings = onNavigateToSettings,
                         onTogglePin = { viewModel.toggleChatPin(it) },
                         onDeleteChat = { viewModel.deleteChat(it) },
-                        onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) }
+                        onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) },
+                        blockedPeerIds = blockedPeerIds,
+                        moderationBusy = moderationBusy,
+                        onChatMenuOpened = { viewModel.refreshBlockStatus(it) },
+                        onToggleBlockChat = { viewModel.toggleBlockPeer(it) },
+                        onReportChat = { chat, reason, details -> viewModel.reportPeerForChat(chat, reason, details) }
                     )
                     
                     Box(
@@ -283,6 +289,13 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                         allChats = chats,
                                         onOpenProfile = { viewModel.openPeerProfile(activeChat) },
+                                        isPeerBlocked = peerBlocked == true,
+                                        moderationBusy = moderationBusy,
+                                        onBlockPeer = { activeChat.moderationPeerIdOrNull()?.let { viewModel.blockPeer(it) } },
+                                        onUnblockPeer = { activeChat.moderationPeerIdOrNull()?.let { viewModel.unblockPeer(it) } },
+                                        onReportPeer = { reason, details, messageId ->
+                                            viewModel.reportPeerForChat(activeChat, reason, details, messageId)
+                                        },
                                         onChangeWallpaper = { wallpaperRefresh++ },
                                         onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
                                         wallpaperUri = activeWallpaper,
@@ -338,7 +351,12 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                             onNavigateToSettings = onNavigateToSettings,
                             onTogglePin = { viewModel.toggleChatPin(it) },
                             onDeleteChat = { viewModel.deleteChat(it) },
-                        onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) }
+                        onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) },
+                            blockedPeerIds = blockedPeerIds,
+                            moderationBusy = moderationBusy,
+                            onChatMenuOpened = { viewModel.refreshBlockStatus(it) },
+                            onToggleBlockChat = { viewModel.toggleBlockPeer(it) },
+                            onReportChat = { chat, reason, details -> viewModel.reportPeerForChat(chat, reason, details) }
                         )
                     } else {
                         val activeChat = chats.find { it.id == currentId }
@@ -367,6 +385,13 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onDownloadMedia = { url, key -> viewModel.downloadMediaMessage(url, key) },
                                 onRetryMessage = { msgId, chatId, text -> viewModel.retryMessage(msgId, chatId, text) },
                                 onOpenProfile = { viewModel.openPeerProfile(activeChat) },
+                                isPeerBlocked = peerBlocked == true,
+                                moderationBusy = moderationBusy,
+                                onBlockPeer = { activeChat.moderationPeerIdOrNull()?.let { viewModel.blockPeer(it) } },
+                                onUnblockPeer = { activeChat.moderationPeerIdOrNull()?.let { viewModel.unblockPeer(it) } },
+                                onReportPeer = { reason, details, messageId ->
+                                    viewModel.reportPeerForChat(activeChat, reason, details, messageId)
+                                },
                                 onSendLocation = { loc -> viewModel.sendLocationMessage(context, loc) },
                                 selectedAiModel = selectedAiModel,
                                 onSwitchAiModel = { model -> viewModel.switchToAiChat(model) },
@@ -442,7 +467,12 @@ fun SidebarPanel(
     onNavigateToSettings: () -> Unit = {},
     onTogglePin: (Int) -> Unit = {},
     onDeleteChat: (Int) -> Unit = {},
-    onDeleteConversation: (Int, String) -> Unit = {_, _ ->}
+    onDeleteConversation: (Int, String) -> Unit = {_, _ ->},
+    blockedPeerIds: Set<String> = emptySet(),
+    moderationBusy: Boolean = false,
+    onChatMenuOpened: (ChatEntity) -> Unit = {},
+    onToggleBlockChat: (ChatEntity) -> Unit = {},
+    onReportChat: (ChatEntity, String, String) -> Unit = { _, _, _ -> }
 ) {
     val bg = if (isDark) DarkBg else LightBg
     val border = if (isDark) DarkBorder else LightBorder
@@ -714,7 +744,13 @@ fun SidebarPanel(
                             onPin = { onTogglePin(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
-                            peerAvatarUrl = peerAvatars[chat.recipientId]
+                            peerAvatarUrl = peerAvatars[chat.recipientId],
+                            isPeerBlocked = chat.moderationPeerIdOrNull()
+                                ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
+                            moderationBusy = moderationBusy,
+                            onMenuOpened = { onChatMenuOpened(chat) },
+                            onToggleBlock = { onToggleBlockChat(chat) },
+                            onReport = { reason, details -> onReportChat(chat, reason, details) }
                         )
                     }
                 }
@@ -785,7 +821,13 @@ fun SidebarPanel(
                             onPin = { onTogglePin(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
-                            peerAvatarUrl = peerAvatars[chat.recipientId]
+                            peerAvatarUrl = peerAvatars[chat.recipientId],
+                            isPeerBlocked = chat.moderationPeerIdOrNull()
+                                ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
+                            moderationBusy = moderationBusy,
+                            onMenuOpened = { onChatMenuOpened(chat) },
+                            onToggleBlock = { onToggleBlockChat(chat) },
+                            onReport = { reason, details -> onReportChat(chat, reason, details) }
                         )
                     }
                 }
@@ -806,10 +848,18 @@ fun ChatListItem(
     onPin: () -> Unit,
     onDelete: () -> Unit = {},
     onDeleteConversation: (Int, String) -> Unit = { _, _ -> },
-    peerAvatarUrl: String? = null
+    peerAvatarUrl: String? = null,
+    isPeerBlocked: Boolean = false,
+    moderationBusy: Boolean = false,
+    onMenuOpened: () -> Unit = {},
+    onToggleBlock: () -> Unit = {},
+    onReport: (String, String) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
+    var showBlockConfirm by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    val canModerate = chat.moderationPeerIdOrNull() != null
 
     val activeBg = if (isDark) DarkBgActive else LightBgActive
     val bg = if (isSelected) activeBg else Color.Transparent
@@ -840,7 +890,10 @@ fun ChatListItem(
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClick = { expanded = true }
+                    onLongClick = {
+                        expanded = true
+                        if (canModerate) onMenuOpened()
+                    }
                 )
                 .background(bg)
                 .drawBehind {
@@ -1008,6 +1061,32 @@ fun ChatListItem(
                 },
                 leadingIcon = { Icon(Icons.Default.PushPin, null) }
             )
+            if (canModerate) {
+                DropdownMenuItem(
+                    text = { Text(if (isPeerBlocked) strings.unblockAction else strings.blockAction) },
+                    onClick = {
+                        expanded = false
+                        if (isPeerBlocked) {
+                            onToggleBlock()
+                        } else {
+                            showBlockConfirm = true
+                        }
+                    },
+                    enabled = !moderationBusy,
+                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                    modifier = Modifier.testTag("chat_list_menu_block")
+                )
+                DropdownMenuItem(
+                    text = { Text(strings.reportAction) },
+                    onClick = {
+                        expanded = false
+                        showReportDialog = true
+                    },
+                    enabled = !moderationBusy,
+                    leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
+                    modifier = Modifier.testTag("chat_list_menu_report")
+                )
+            }
             if (!isSelfChat && !isAiChat) {
                 DropdownMenuItem(
                     text = { Text(strings.deleteForMe, color = HexDanger) },
@@ -1062,6 +1141,29 @@ fun ChatListItem(
                     leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = HexDanger) }
                 )
             }
+        }
+
+        if (showBlockConfirm) {
+            ModerationBlockConfirmDialog(
+                isDark = isDark,
+                isBlocked = false,
+                onDismiss = { showBlockConfirm = false },
+                onConfirm = {
+                    showBlockConfirm = false
+                    onToggleBlock()
+                }
+            )
+        }
+        if (showReportDialog) {
+            ModerationReportDialog(
+                isDark = isDark,
+                busy = moderationBusy,
+                onDismiss = { showReportDialog = false },
+                onSubmit = { reason, details ->
+                    showReportDialog = false
+                    onReport(reason, details)
+                }
+            )
         }
     }
 }
@@ -1265,6 +1367,11 @@ fun ChatArea(
     onForwardMessage: (Int, MessageEntity) -> Unit = { _, _ -> },
     allChats: List<ChatEntity> = emptyList(),
     onOpenProfile: () -> Unit = {},
+    isPeerBlocked: Boolean = false,
+    moderationBusy: Boolean = false,
+    onBlockPeer: () -> Unit = {},
+    onUnblockPeer: () -> Unit = {},
+    onReportPeer: (reason: String, details: String, messageId: String?) -> Unit = { _, _, _ -> },
     onChangeWallpaper: () -> Unit = {},
     onAcceptPeerKeys: () -> Unit = {},
     wallpaperUri: String? = null,
@@ -1280,6 +1387,10 @@ fun ChatArea(
     var messageToForward by remember { mutableStateOf<MessageEntity?>(null) }
     var showWallpaperMenu by remember { mutableStateOf(false) }
     var showAiSettingsDialog by remember { mutableStateOf(false) }
+    var showChatMenu by remember { mutableStateOf(false) }
+    var showChatBlockConfirm by remember { mutableStateOf(false) }
+    var showChatReportDialog by remember { mutableStateOf(false) }
+    var reportTargetMessageId by remember { mutableStateOf<String?>(null) }
 
     val bg = if (isDark) DarkBg else LightBg
     val headBg = if (isDark) DarkBgSurface else LightBgSurface
@@ -1314,8 +1425,25 @@ fun ChatArea(
     val isHexagonActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.HEXAGON)
     val isVentaxisActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.VENTAXIS)
     val canCallRecipient = canInitiateCall(chat)
+    val canModerateChat = chat.moderationPeerIdOrNull() != null
+    val isChatBlocked = canModerateChat && isPeerBlocked
     val displayName = if (isSelfChat) strings.savedMessages else if (isAiChat) selectedAiModel.displayName else chat.name
     val displayAva = if (isSelfChat) strings.savedMessagesInitials else if (isAiChat) (if (isHexagonActive) "HX" else "VX") else chat.ava
+
+    // Reset one-shot moderation UI when the chat changes; blocked chats also drop
+    // any in-progress reply/edit quote so the disabled input never looks active.
+    LaunchedEffect(chat.id) {
+        showChatMenu = false
+        showChatBlockConfirm = false
+        showChatReportDialog = false
+        reportTargetMessageId = null
+    }
+    LaunchedEffect(isChatBlocked) {
+        if (isChatBlocked) {
+            replyingToMessage = null
+            editingMessage = null
+        }
+    }
 
     // 1:1 audio call: RECORD_AUDIO is requested BEFORE dialing, then the WebRTC
     // flow is started through the call engine (CallManager).
@@ -1637,9 +1765,69 @@ fun ChatArea(
         IconButton(onClick = { isSearching = true }) {
             Icon(Icons.Default.Search, contentDescription = strings.searchMessages, tint = txtSec, modifier = Modifier.size(20.dp))
         }
+        if (canModerateChat) {
+            Box {
+                IconButton(
+                    onClick = { showChatMenu = true },
+                    modifier = Modifier.testTag("chat_menu_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = strings.chatActionsMenu,
+                        tint = txtSec,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = showChatMenu,
+                    onDismissRequest = { showChatMenu = false },
+                    modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (isChatBlocked) strings.unblockAction else strings.blockAction) },
+                        onClick = {
+                            showChatMenu = false
+                            if (isChatBlocked) {
+                                onUnblockPeer()
+                            } else {
+                                showChatBlockConfirm = true
+                            }
+                        },
+                        enabled = !moderationBusy,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isChatBlocked) Icons.Default.LockOpen else Icons.Default.Block,
+                                contentDescription = null
+                            )
+                        },
+                        modifier = Modifier.testTag("chat_menu_block")
+                    )
+                    DropdownMenuItem(
+                        text = { Text(strings.reportAction) },
+                        onClick = {
+                            showChatMenu = false
+                            reportTargetMessageId = null
+                            showChatReportDialog = true
+                        },
+                        enabled = !moderationBusy,
+                        leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
+                        modifier = Modifier.testTag("chat_menu_report")
+                    )
+                }
+            }
+        }
     }
         }
             }
+        }
+
+        // Blocked-peer banner sits directly under the header so it is always visible.
+        if (isChatBlocked) {
+            ModerationBlockedBanner(
+                isDark = isDark,
+                busy = moderationBusy,
+                onUnblock = onUnblockPeer
+            )
         }
 
         // AI Model Switcher Bar for AI chats (HexShard AI & Ventaxis AI)
@@ -1889,7 +2077,16 @@ fun ChatArea(
                             onReply = { replyingToMessage = it },
                             onEdit = { editingMessage = it },
                             onDelete = { messageToDelete = it },
-                            onForward = { messageToForward = it }
+                            onForward = { messageToForward = it },
+                            canReport = canModerateChat,
+                            onReport = { reported ->
+                                // Server messages.id is opaque TEXT: synced rows carry it in
+                                // serverMessageId, local/optimistic rows in idempotencyKey.
+                                reportTargetMessageId = reported.serverMessageId
+                                    .ifBlank { reported.idempotencyKey }
+                                    .takeIf { it.isNotBlank() }
+                                showChatReportDialog = true
+                            }
                         )
                     }
                 }
@@ -2067,35 +2264,42 @@ fun ChatArea(
         val isImeVisible = WindowInsets.isImeVisible
         val bottomBarModifier = if (!isImeVisible) Modifier.navigationBarsPadding() else Modifier
 
-        // Bottom Input bar
-        InputBarLayout(
-            modifier = bottomBarModifier,
-            isSending = isSending,
-            mediaUploading = mediaUploading,
-            isDark = isDark,
-            chatId = chat.id,
-            onSend = { sentText ->
-                val editMsg = editingMessage
-                if (editMsg != null) {
-                    onEditMessage(editMsg.id, sentText)
-                    editingMessage = null
-                } else {
-                    val replyMsg = replyingToMessage
-                    if (replyMsg != null) {
-                        val quoted = "> @${replyMsg.sender}: ${replyMsg.text.take(80)}\n\n$sentText"
-                        onMessageSent(quoted)
-                        replyingToMessage = null
+        // Bottom Input bar (blocked chats show a calm hint instead of the composer)
+        if (isChatBlocked) {
+            ModerationBlockedInputHint(
+                isDark = isDark,
+                modifier = bottomBarModifier
+            )
+        } else {
+            InputBarLayout(
+                modifier = bottomBarModifier,
+                isSending = isSending,
+                mediaUploading = mediaUploading,
+                isDark = isDark,
+                chatId = chat.id,
+                onSend = { sentText ->
+                    val editMsg = editingMessage
+                    if (editMsg != null) {
+                        onEditMessage(editMsg.id, sentText)
+                        editingMessage = null
                     } else {
-                        onMessageSent(sentText)
+                        val replyMsg = replyingToMessage
+                        if (replyMsg != null) {
+                            val quoted = "> @${replyMsg.sender}: ${replyMsg.text.take(80)}\n\n$sentText"
+                            onMessageSent(quoted)
+                            replyingToMessage = null
+                        } else {
+                            onMessageSent(sentText)
+                        }
                     }
-                }
-            },
-            onAttachment = onAttachmentSent,
-            onSendVoice = onSendVoiceMessage,
-            onSendMedia = onSendMediaMessage,
-            onSendLocation = onSendLocation,
-            initialText = editingMessage?.text.orEmpty()
-        )
+                },
+                onAttachment = onAttachmentSent,
+                onSendVoice = onSendVoiceMessage,
+                onSendMedia = onSendMediaMessage,
+                onSendLocation = onSendLocation,
+                initialText = editingMessage?.text.orEmpty()
+            )
+        }
     }
 
     if (messageToDelete != null) {
@@ -2181,6 +2385,32 @@ fun ChatArea(
             }
         )
     }
+
+    if (showChatBlockConfirm && canModerateChat) {
+        ModerationBlockConfirmDialog(
+            isDark = isDark,
+            isBlocked = false,
+            onDismiss = { showChatBlockConfirm = false },
+            onConfirm = {
+                showChatBlockConfirm = false
+                onBlockPeer()
+            }
+        )
+    }
+
+    if (showChatReportDialog && canModerateChat) {
+        ModerationReportDialog(
+            isDark = isDark,
+            busy = moderationBusy,
+            onDismiss = { showChatReportDialog = false },
+            onSubmit = { reason, details ->
+                showChatReportDialog = false
+                val messageId = reportTargetMessageId
+                reportTargetMessageId = null
+                onReportPeer(reason, details, messageId)
+            }
+        )
+    }
 }
 
 private val UNDECRYPTABLE_MARKERS = listOf(
@@ -2224,7 +2454,9 @@ fun MessageBubble(
     onCopy: (MessageEntity) -> Unit = {},
     onForward: (MessageEntity) -> Unit = {},
     onEdit: (MessageEntity) -> Unit = {},
-    onDelete: (MessageEntity) -> Unit = {}
+    onDelete: (MessageEntity) -> Unit = {},
+    canReport: Boolean = false,
+    onReport: (MessageEntity) -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -2514,6 +2746,18 @@ fun MessageBubble(
                                 onDelete(message)
                             },
                             leadingIcon = { Icon(Icons.Default.Delete, null, tint = HexDanger) }
+                        )
+                    }
+                    // Incoming peer messages can be reported from the same long-press menu.
+                    if (canReport && !message.isMe) {
+                        DropdownMenuItem(
+                            text = { Text(strings.reportAction) },
+                            onClick = {
+                                expanded = false
+                                onReport(message)
+                            },
+                            leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
+                            modifier = Modifier.testTag("message_report_action")
                         )
                     }
                 }

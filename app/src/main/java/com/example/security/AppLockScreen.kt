@@ -49,6 +49,8 @@ import com.example.ui.theme.HexDanger
 import com.example.ui.theme.HexShardTeal
 import com.example.ui.theme.HexTextPrimary
 import com.example.ui.theme.HexTextSecondary
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -69,6 +71,7 @@ fun AppLockScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -167,7 +170,11 @@ fun AppLockScreen(
     LaunchedEffect(Unit) {
         if (biometricUsable) {
             delay(350L)
-            startBiometric()
+            // Never show the system prompt when the host is no longer resumed
+            // (for example the app was backgrounded right after locking).
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                startBiometric()
+            }
         }
     }
 

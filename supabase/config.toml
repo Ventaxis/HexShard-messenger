@@ -42,3 +42,6 @@ verify_jwt = true
 
 [functions.update-username]
 verify_jwt = true
+
+[functions.moderation-admin]
+verify_jwt = false

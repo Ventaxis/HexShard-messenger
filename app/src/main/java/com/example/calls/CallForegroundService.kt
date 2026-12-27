@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.ActiveChatTracker
+import com.example.push.PushManager
 import com.example.ui.AppLanguage
 import com.example.ui.LocalizationManager
 import timber.log.Timber
@@ -40,12 +41,18 @@ class CallForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val state = CallManager.state.value
         val live = state.isLiveCall()
-        // startForegroundService() always requires a foreground promotion, even
-        // if the call ended while this command was in flight.
-        val notification: Notification =
-            if (live) buildCallNotification(this, state) ?: buildPlaceholderNotification(this)
-            else buildPlaceholderNotification(this)
+        var builtNotification: Notification? = null
         return try {
+            // startForegroundService() always requires a foreground promotion, even
+            // if the call ended while this command was in flight. Building the
+            // notification is inside the try block so a malformed/unsupported
+            // notification can never crash the service before the fallback below.
+            val notification: Notification = if (live) {
+                buildCallNotification(this, state) ?: buildPlaceholderNotification(this)
+            } else {
+                buildPlaceholderNotification(this)
+            }
+            builtNotification = notification
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             if (!live) {
                 isRunning = false
@@ -53,6 +60,9 @@ class CallForegroundService : Service() {
                 stopSelf()
             } else {
                 isRunning = true
+                // A live call now owns the notification slot: drop the generic
+                // FCM "incoming call" ping notification if it got there first.
+                cancelPushCallNotification(this)
             }
             Service.START_NOT_STICKY
         } catch (e: Exception) {
@@ -65,7 +75,15 @@ class CallForegroundService : Service() {
             } catch (_: Exception) {
             }
             stopSelf()
-            if (live) postNotification(this, notification)
+            if (live) {
+                val fallback = builtNotification ?: try {
+                    buildCallNotification(this, state)
+                } catch (buildError: Exception) {
+                    Timber.w(buildError, "Failed to build fallback call notification")
+                    null
+                }
+                if (fallback != null) postNotification(this, fallback)
+            }
             Service.START_NOT_STICKY
         }
     }
@@ -108,34 +126,44 @@ class CallForegroundService : Service() {
 
         /** Stops the service and removes the call notification (if any). */
         internal fun dismiss(context: Context) {
-            if (isRunning) {
-                try {
-                    context.stopService(Intent(context, CallForegroundService::class.java))
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to stop call foreground service")
-                }
+            // Always request a stop: a startForegroundService() call may still be
+            // in flight while isRunning is still false (call ended immediately).
+            try {
+                context.stopService(Intent(context, CallForegroundService::class.java))
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to stop call foreground service")
             }
             try {
                 NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
             } catch (e: Exception) {
                 Timber.w(e, "Failed to cancel call notification")
             }
+            cancelPushCallNotification(context)
         }
 
         private fun showCall(context: Context, state: CallState) {
-            val notification = buildCallNotification(context, state) ?: return
+            val notification = try {
+                buildCallNotification(context, state)
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to build call notification")
+                null
+            } ?: return
             if (isRunning) {
                 // The service already owns the foreground slot; refresh content.
                 postNotification(context, notification)
                 return
             }
             // Android 14+ only allows a microphone FGS to start while the app is
-            // in use (while-in-use permission). A call arriving in the background
-            // is shown as a full-screen-intent notification instead.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            // in use (while-in-use permission). An *incoming call that arrives in
+            // the background* is shown as a full-screen-intent notification instead.
+            // Once the user answers it from that notification, the notification
+            // interaction exemption allows the microphone FGS to start, so
+            // Calling/Active states must still attempt the start below.
+            if (state is CallState.Ringing &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 !ActiveChatTracker.isAppForeground
             ) {
-                Timber.i("Call arrived in background on API 34+; using notification fallback")
+                Timber.i("Incoming call arrived in background on API 34+; using notification fallback")
                 postNotification(context, notification)
                 return
             }
@@ -160,8 +188,18 @@ class CallForegroundService : Service() {
             }
             try {
                 manager.notify(NOTIFICATION_ID, notification)
-            } catch (e: SecurityException) {
+                cancelPushCallNotification(context)
+            } catch (e: Exception) {
                 Timber.w(e, "Call notification rejected by system")
+            }
+        }
+
+        /** Removes the generic FCM "incoming call" ping when a real call UI exists. */
+        private fun cancelPushCallNotification(context: Context) {
+            try {
+                NotificationManagerCompat.from(context).cancel(PushManager.NOTIFICATION_ID_CALL)
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to cancel push call notification")
             }
         }
 
@@ -239,7 +277,12 @@ class CallForegroundService : Service() {
 
         private fun canUseFullScreenIntent(context: Context): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                NotificationManagerCompat.from(context).canUseFullScreenIntent()
+                try {
+                    NotificationManagerCompat.from(context).canUseFullScreenIntent()
+                } catch (e: Exception) {
+                    Timber.w(e, "Full-screen intent permission check failed")
+                    false
+                }
             } else {
                 true
             }

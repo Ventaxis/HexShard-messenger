@@ -36,7 +36,7 @@ only ever sees ciphertext and minimal metadata.
 | 🤖 | **AI personas** | Ventaxis AI & HexShard AI served by server-governed edge functions on Groq, strict persona validation, per-user quotas |
 | 📡 | **Realtime sync** | Supabase WebSockets with paginated catch-up, per-page cursor checkpointing and token-refresh queueing |
 | 📞 | **1:1 P2P calls** | Audio-only WebRTC calls over private Supabase Realtime topics, with microphone foreground service, CallStyle notification, full-screen incoming intent and notification actions; STUN only (no TURN), no video yet |
-| 🚫 | **Block & report** | Server-enforced blocking (`blocked_users` + RLS + RPC + trigger guards on direct chats, messages and push) and in-app reporting with reasons; GROUP chats are not covered yet |
+| 🚫 | **Block & report** | Server-enforced blocking (`blocked_users` + RLS + RPC + trigger guards: DIRECT chats, GROUP deny-send, messages and push), in-app reporting from the chat list, chat header, message long-press and peer profile (reason + up to 500 characters of details; a specific message can be reported from a DIRECT chat), a "Blocked" list in Settings, and an admin moderation edge function with an append-only audit log |
 | 🔐 | **App lock & privacy shield** | Optional PIN (PBKDF2-HmacSHA256) + platform biometrics on launch/background, and a toggle for FLAG_SECURE screenshot/recents protection |
 | 🔑 | **Password recovery** | Forgot-password flow via single-use Telegram recovery ticket to a new password, revoking sessions; requires a linked Telegram account |
 | 📎 | **Encrypted media** | Images, video, voice notes and files encrypted end-to-end (streaming AES-GCM, strict MIME allow-list); avatars and profile backgrounds are public by design |
@@ -47,7 +47,7 @@ only ever sees ciphertext and minimal metadata.
 ## Architecture
 
 - **Client**: 100% Kotlin, single Activity, Jetpack Compose (Material 3), Room + SQLCipher (`sqlcipher-android` 4.22.0), manual Dagger `AppComponent`, CameraX, zxing, WebRTC 1.3.10; Android 12+ (minSdk 31 — hardware ECDH key agreement in Keystore); 64-bit native libraries are 16 KB page-size aligned
-- **Backend**: 13 Deno edge functions — Telegram bot webhook + linking (challenge/verify/unlink) and recovery tickets + password reset, virtual numbers (reserve/confirm), AI proxy with quota, data-only push pings (kind only), account deletion, username update with login-email sync, developer mode
+- **Backend**: 14 Deno edge functions — Telegram bot webhook + linking (challenge/verify/unlink) and recovery tickets + password reset, virtual numbers (reserve/confirm), AI proxy with quota, data-only push pings (kind only), account deletion, username update with login-email sync, developer mode, moderation admin (`moderation-admin`: JWT + allowlist, report list/get/update, audit log)
 - **Database**: PostgreSQL with strict RLS — every RPC is `auth.uid()`-checked; recovery uses dedicated single-use tickets
 - **CI/CD**: every push and PR to `main-fixed` runs unit tests (Robolectric) + edge-function tests (Deno); every `v*` tag (checked against `versionName` and a positive `versionCode`) auto-publishes a GitHub Release with an installable APK
 
@@ -62,8 +62,8 @@ single-use atomic challenges · independent security audits with no CRITICAL/HIG
 
 ## Testing
 
-- `app/src/test` — 26 JUnit/Robolectric suites (crypto safety, vault preservation, safety number, sync cursors, MIME/legacy attachment policy, AI pipeline, call signaling, virtual number identity, deletion)
-- `supabase/functions/_tests` — 93 Deno tests for the edge functions (persona validation, webhook auth, recovery tickets, password reset, surface push payload, username update, account deletion, developer mode, rate limits)
+- `app/src/test` — 27 JUnit/Robolectric suites (crypto safety, vault preservation, safety number, sync cursors, MIME/legacy attachment policy, AI pipeline, call signaling, virtual number identity, deletion, moderation repository)
+- `supabase/functions/_tests` — 111 Deno tests for the edge functions (persona validation, webhook auth, recovery tickets, password reset, surface push payload, username update, account deletion, developer mode, rate limits, moderation admin)
 - Both suites run in CI on pushes/PRs to `main-fixed` and before every release
 
 ## License
