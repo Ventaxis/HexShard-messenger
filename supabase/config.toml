@@ -45,3 +45,6 @@ verify_jwt = true
 
 [functions.moderation-admin]
 verify_jwt = false
+
+[functions.ai-models]
+verify_jwt = false

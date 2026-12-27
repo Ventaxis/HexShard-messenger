@@ -57,6 +57,81 @@ class AiAssistantService @Inject constructor(
         // Server-side cooldown is 1200 ms — the client interval must exceed it, or quick
         // sends are guaranteed to bounce off the server limiter.
         private const val MIN_INTERVAL_MS = 1300L
+        /** The server refreshes the model capability map at most once per 5 hours. */
+        const val CAPABILITIES_TTL_MS = 5L * 60L * 60L * 1000L
+
+        /** Cached capability map when fresher than 5 hours, else null. */
+        fun cachedCapabilities(context: Context): AiCapabilities? {
+            return try {
+                val at = SecurePrefsManager.getAiCapabilitiesAt(context)
+                val json = SecurePrefsManager.getAiCapabilitiesJson(context) ?: return null
+                if (at <= 0L || System.currentTimeMillis() - at > CAPABILITIES_TTL_MS) return null
+                AiCapabilities.parse(JSONObject(json), at)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** Last cached map of any age (offline fallback), else the static defaults. */
+        fun capabilitiesOrDefaults(context: Context): AiCapabilities {
+            try {
+                val json = SecurePrefsManager.getAiCapabilitiesJson(context)
+                if (json != null) {
+                    val at = SecurePrefsManager.getAiCapabilitiesAt(context)
+                    AiCapabilities.parse(JSONObject(json), at)?.let { return it }
+                }
+            } catch (_: Exception) {
+                // fall through to defaults
+            }
+            return AiCapabilities.defaults()
+        }
+    }
+
+    /**
+     * Returns the per-persona model capability map. A fresh server response is
+     * cached in secure prefs for 5 hours; when the network or the `ai-models`
+     * endpoint is unavailable the last cached map (or the static defaults) is
+     * returned instead. Never throws.
+     */
+    suspend fun fetchCapabilities(forceRefresh: Boolean = false): AiCapabilities = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cachedCapabilities(context)?.let { return@withContext it }
+        }
+        val token = SecurePrefsManager.getSupabaseAccessToken(context)
+        val baseUrl = SupabaseConfig.getBaseUrl()
+        val anonKey = SupabaseConfig.getAnonKey(context)
+        if (token.isBlank() || anonKey.isBlank()) return@withContext capabilitiesOrDefaults(context)
+
+        val req = Request.Builder()
+            .url("$baseUrl/functions/v1/ai-models")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(JSONObject().apply { put("action", "capabilities") }.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Timber.w("ai-models responded with HTTP ${response.code}")
+                    return@withContext capabilitiesOrDefaults(context)
+                }
+                val now = System.currentTimeMillis()
+                val parsed = try { AiCapabilities.parse(JSONObject(body), now) } catch (_: Exception) { null }
+                if (parsed != null) {
+                    SecurePrefsManager.setAiCapabilities(context, body, now)
+                    parsed
+                } else {
+                    capabilitiesOrDefaults(context)
+                }
+            }
+        } catch (e: IOException) {
+            Timber.w(e, "Network error calling ai-models edge function")
+            capabilitiesOrDefaults(context)
+        } catch (e: Exception) {
+            Timber.w(e, "Unexpected error calling ai-models edge function")
+            capabilitiesOrDefaults(context)
+        }
     }
 
     suspend fun requestAssistant(
@@ -137,14 +212,22 @@ class AiAssistantService @Inject constructor(
             put("persona_id", modelOption.personaId.lowercase())
             put("messages", messagesArray)
             // Optional per-user tuning. Every value is clamped server-side; sending
-            // nothing keeps the persona defaults exactly as before.
+            // nothing keeps the persona defaults exactly as before. Settings are
+            // stored per persona: HexShard AI ("hexagon") and Ventaxis AI
+            // ("ventaxis") do not share temperature, reasoning level or extra prompt.
             val aiUserId = SecurePrefsManager.getUserId(context)
-            val aiTemperature = SecurePrefsManager.getAiTemperature(context, aiUserId)
-            val aiReasoning = SecurePrefsManager.getAiReasoningEffort(context, aiUserId)
-            val aiExtraPrompt = SecurePrefsManager.getAiExtraPrompt(context, aiUserId)
+            val personaId = modelOption.personaId.lowercase()
+            val aiTemperature = SecurePrefsManager.getAiTemperature(context, aiUserId, personaId)
+            val aiReasoning = SecurePrefsManager.getAiReasoningEffort(context, aiUserId, personaId)
+            val aiExtraPrompt = SecurePrefsManager.getAiExtraPrompt(context, aiUserId, personaId)
             val settings = JSONObject()
             if (aiTemperature >= 0f) settings.put("temperature", aiTemperature.toDouble())
-            if (aiReasoning != "auto") settings.put("reasoning_effort", aiReasoning)
+            // Only send a level the persona's model accepts (according to the
+            // cached 5-hour capability map); the server enforces the same rule.
+            val cachedCaps = cachedCapabilities(context)
+            if (aiReasoning != "auto" && (cachedCaps == null || cachedCaps.supportsLevel(personaId, aiReasoning))) {
+                settings.put("reasoning_effort", aiReasoning)
+            }
             if (aiExtraPrompt.isNotBlank()) settings.put("extra_instructions", aiExtraPrompt.trim())
             if (settings.length() > 0) put("settings", settings)
         }

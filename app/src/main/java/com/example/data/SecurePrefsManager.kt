@@ -554,9 +554,77 @@ object SecurePrefsManager {
     }
 
     /**
-     * Per-account AI tuning. -1f means "keep the persona default"; the server clamps
-     * anything out of range, so a corrupted value can never break requests.
+     * Per-account, per-persona AI tuning. -1f means "keep the persona default";
+     * the server clamps anything out of range, so a corrupted value can never
+     * break requests. HexShard AI (persona "hexagon") and Ventaxis AI
+     * (persona "ventaxis") keep completely separate settings.
      */
+    private fun aiPersonaKey(base: String, accountId: String, personaId: String): String =
+        "${base}_${accountId}_${personaId.trim().lowercase()}"
+
+    private fun aiReasoningKey(accountId: String, personaId: String): String =
+        aiPersonaKey("ai_reasoning", accountId, personaId)
+
+    private fun aiTemperatureKey(accountId: String, personaId: String): String =
+        aiPersonaKey("ai_temperature", accountId, personaId)
+
+    private fun aiExtraPromptKey(accountId: String, personaId: String): String =
+        aiPersonaKey("ai_extra_prompt", accountId, personaId)
+
+    /**
+     * Per-persona temperature. Falls back to the legacy shared value (set by
+     * builds before per-persona settings) when this persona has no own value.
+     */
+    fun getAiTemperature(context: Context, accountId: String, personaId: String): Float {
+        val prefs = getPrefs(context)
+        val key = aiTemperatureKey(accountId, personaId)
+        return if (prefs.contains(key)) prefs.getFloat(key, -1f)
+        else prefs.getFloat("ai_temperature_${accountId}", -1f)
+    }
+
+    fun setAiTemperature(context: Context, accountId: String, personaId: String, value: Float) {
+        getPrefs(context).edit().putFloat(aiTemperatureKey(accountId, personaId), value).apply()
+    }
+
+    /** Per-persona reasoning level: "auto" | "low" | "medium" | "high" (validated against capabilities in the UI/server). */
+    fun getAiReasoningEffort(context: Context, accountId: String, personaId: String): String {
+        val prefs = getPrefs(context)
+        val key = aiReasoningKey(accountId, personaId)
+        if (prefs.contains(key)) return prefs.getString(key, "auto") ?: "auto"
+        return prefs.getString("ai_reasoning_${accountId}", "auto") ?: "auto"
+    }
+
+    fun setAiReasoningEffort(context: Context, accountId: String, personaId: String, value: String) {
+        getPrefs(context).edit().putString(aiReasoningKey(accountId, personaId), value).apply()
+    }
+
+    /** Per-persona extra instructions appended to the persona prompt; never replaces it. */
+    fun getAiExtraPrompt(context: Context, accountId: String, personaId: String): String {
+        val prefs = getPrefs(context)
+        val key = aiExtraPromptKey(accountId, personaId)
+        if (prefs.contains(key)) return prefs.getString(key, "") ?: ""
+        return prefs.getString("ai_extra_prompt_${accountId}", "") ?: ""
+    }
+
+    fun setAiExtraPrompt(context: Context, accountId: String, personaId: String, value: String) {
+        getPrefs(context).edit().putString(aiExtraPromptKey(accountId, personaId), value).apply()
+    }
+
+    /** Cached model-capability JSON returned by the ai-models endpoint (5-hour TTL). */
+    fun getAiCapabilitiesJson(context: Context): String? =
+        getPrefs(context).getString("ai_capabilities_json", null)?.takeIf { it.isNotBlank() }
+
+    fun getAiCapabilitiesAt(context: Context): Long =
+        getPrefs(context).getLong("ai_capabilities_at", 0L)
+
+    fun setAiCapabilities(context: Context, json: String, fetchedAtMillis: Long) {
+        getPrefs(context).edit()
+            .putString("ai_capabilities_json", json)
+            .putLong("ai_capabilities_at", fetchedAtMillis)
+            .apply()
+    }
+
+    /** Legacy shared AI tuning (pre-per-persona builds). Kept for data migration/read-only use. */
     fun getAiTemperature(context: Context, accountId: String): Float =
         getPrefs(context).getFloat("ai_temperature_${accountId}", -1f)
 

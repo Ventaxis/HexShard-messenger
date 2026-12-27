@@ -2326,7 +2326,8 @@ fun ChatArea(
     if (showAiSettingsDialog) {
         AiSettingsDialog(
             isRussian = isRussian,
-            onDismiss = { showAiSettingsDialog = false }
+            onDismiss = { showAiSettingsDialog = false },
+            initialPersona = selectedAiModel
         )
     }
 

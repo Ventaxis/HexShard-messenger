@@ -368,14 +368,20 @@ Deno.test("user AI settings are clamped server-side", () => {
   assertEquals(longPrompt.length, 700, "extra instructions are truncated, never unbounded");
 });
 
-Deno.test("reasoning level maps to values each model actually accepts", () => {
+Deno.test("reasoning level is applied only when the model actually accepts it", () => {
   const gptOss = { model: "openai/gpt-oss-120b", temperature: 0.7, max_completion_tokens: 8192, top_p: 0.9, reasoning_effort: "high" };
   const qwen = { model: "qwen/qwen3.8-27b", temperature: 0.5, max_completion_tokens: 2048, top_p: 0.95, reasoning_effort: "low" };
   const medium = { temperature: null, reasoningEffort: "medium" as const, extraInstructions: "" };
   assertEquals(applyOverrides(gptOss, medium).reasoning_effort, "medium", "gpt-oss supports medium");
-  assertEquals(applyOverrides(qwen, medium).reasoning_effort, "high", "qwen gets the nearest supported level");
+  assertEquals(applyOverrides(qwen, medium).reasoning_effort, "low", "qwen does not accept medium: its own default stays, the level is not rewritten");
+  assertEquals(applyOverrides(qwen, { ...medium, reasoningEffort: "high" }).reasoning_effort, "high", "qwen accepts high");
   assertEquals(applyOverrides(gptOss, { ...medium, temperature: 1.1 }).temperature, 1.1);
   assertEquals(applyOverrides(gptOss, medium).max_completion_tokens, 8192, "token limits are never user-controlled");
+  // authoritative capabilities from the 5-hourly probe override the static defaults
+  const dropped = applyOverrides(gptOss, medium, []);
+  assertEquals("reasoning_effort" in dropped, false, "a model without reasoning support never receives the field");
+  const probed = applyOverrides(gptOss, medium, ["low", "high"]);
+  assertEquals(probed.reasoning_effort, "high", "a level outside probed capabilities is not applied; the model default stays");
 });
 
 Deno.test("each persona ships its own system prompt to the model", async () => {

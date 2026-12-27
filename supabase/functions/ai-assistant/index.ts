@@ -12,6 +12,29 @@
 // - External contract unchanged: {persona_id, messages} -> {reply, persona_id, model}
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import {
+  applyOverrides,
+  defaultReasoningLevels,
+  isGroqEndpoint,
+  MAX_EXTRA_INSTRUCTIONS,
+  normalizeLevels,
+  resolveApiKey,
+  resolveChatUrl,
+  resolveModelChain,
+  sanitizeOverrides,
+  type CapabilitiesMap,
+} from "../_shared/ai-provider.ts";
+
+// Re-exported for unit tests and callers that imported them from this module.
+export {
+  applyOverrides,
+  isGroqEndpoint,
+  MAX_EXTRA_INSTRUCTIONS,
+  resolveApiKey,
+  resolveChatUrl,
+  resolveModelChain,
+  sanitizeOverrides,
+} from "../_shared/ai-provider.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -61,28 +84,6 @@ export const MAX_DAILY_REQUESTS_PER_USER = 500;
 const memoryRateLimit = new Map<string, number>();
 
 const TAVILY_API_KEY = Deno.env.get("TAVILY_API_KEY") ?? "";
-const DEFAULT_AI_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
-
-/** OpenAI-compatible chat-completions endpoint (AI_CHAT_URL / AI_BASE_URL, default Groq). */
-export function resolveChatUrl(): string {
-  const raw = (Deno.env.get("AI_CHAT_URL") ?? Deno.env.get("AI_BASE_URL") ?? "").trim();
-  if (!raw) return DEFAULT_AI_CHAT_URL;
-  const trimmed = raw.replace(/\/+$/, "");
-  return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
-}
-
-/** Provider API key: AI_API_KEY first, legacy GROQ_API_KEY as fallback. */
-export function resolveApiKey(): string {
-  return (Deno.env.get("AI_API_KEY") ?? Deno.env.get("GROQ_API_KEY") ?? "").trim();
-}
-
-export function isGroqEndpoint(url: string): boolean {
-  try {
-    return new URL(url).hostname === "api.groq.com";
-  } catch (_e) {
-    return false;
-  }
-}
 const SUPABASE_REGION = Deno.env.get("SUPABASE_REGION") ?? "unknown";
 
 /** Uniform error shape with a diagnostic meta block (region, limits, attempted model). */
@@ -147,105 +148,6 @@ Character:
 - Messages starting with "/" are plain text: you have no executable commands, never pretend you ran one.
 - If web search context is provided, ground your answer in it and prefer it over training data for anything time-sensitive.
 - Think silently, answer only with the final result — never show your reasoning process.` + VENTAXIS_FACTS;
-
-// Model routing: per-persona parameters with fallback chain (primary first).
-// Temperature 2.0 previously flattened both personas into a bland average AND
-// produced garbage tokens like <bf4> — creative writing needs ~0.7 here.
-interface ModelSpec {
-  model: string;
-  temperature: number;
-  max_completion_tokens: number;
-  top_p: number;
-  reasoning_effort?: string;
-}
-const DEFAULT_MODEL_CHAINS: Record<string, ModelSpec[]> = {
-  ventaxis: [
-    // «поиск с размышлением»: the deep persona reasons at HIGH effort — slower
-    // but materially smarter on technical and analytical questions.
-    { model: "openai/gpt-oss-120b", temperature: 0.7, max_completion_tokens: 8192, top_p: 0.9, reasoning_effort: "high" },
-    { model: "qwen/qwen3.8-27b", temperature: 0.8, max_completion_tokens: 4096, top_p: 0.95, reasoning_effort: "low" },
-  ],
-  hexagon: [
-    { model: "qwen/qwen3.8-27b", temperature: 0.5, max_completion_tokens: 2048, top_p: 0.95, reasoning_effort: "low" },
-    { model: "openai/gpt-oss-120b", temperature: 0.7, max_completion_tokens: 4096, top_p: 0.9, reasoning_effort: "low" },
-  ],
-  vision: [
-    { model: "meta-llama/llama-4-scout-17b-16e-instruct", temperature: 0.5, max_completion_tokens: 2048, top_p: 0.95 },
-    { model: "meta-llama/llama-4-maverick-17b-128e-instruct", temperature: 0.5, max_completion_tokens: 2048, top_p: 0.95 },
-    // vision models unavailable -> graceful text-only answer from the primary model
-    { model: "qwen/qwen3.8-27b", temperature: 0.6, max_completion_tokens: 2048, top_p: 0.95, reasoning_effort: "low" },
-  ],
-};
-
-/**
- * Effective fallback chain for a persona/vision kind. AI_MODELS_<KIND>
- * (comma-separated, primary first) replaces the model names while keeping the
- * default sampling parameters of that chain; unknown models get no
- * reasoning_effort (a Groq-specific field).
- */
-export function resolveModelChain(kind: string): ModelSpec[] {
-  const defaults = DEFAULT_MODEL_CHAINS[kind] ?? DEFAULT_MODEL_CHAINS.hexagon;
-  const raw = (Deno.env.get(`AI_MODELS_${kind.toUpperCase()}`) ?? "").trim();
-  if (!raw) return defaults;
-  const names = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && s.length <= 200)
-    .slice(0, 6);
-  if (names.length === 0) return defaults;
-  const template = defaults[0];
-  return names.map((model) => {
-    const known = defaults.find((d) => d.model === model);
-    if (known) return { ...known };
-    return {
-      model,
-      temperature: template.temperature,
-      max_completion_tokens: template.max_completion_tokens,
-      top_p: template.top_p,
-    };
-  });
-}
-
-// Per-user tuning sent by the app. It can adjust style and depth, never model
-// choice, identity or limits: every field is clamped here, server-side.
-interface AiOverrides {
-  temperature: number | null;
-  reasoningEffort: "low" | "medium" | "high" | null;
-  extraInstructions: string;
-}
-
-const ALLOWED_REASONING = ["low", "medium", "high"];
-export const MAX_EXTRA_INSTRUCTIONS = 700;
-
-export function sanitizeOverrides(raw: any): AiOverrides {
-  const out: AiOverrides = { temperature: null, reasoningEffort: null, extraInstructions: "" };
-  if (!raw || typeof raw !== "object") return out;
-  const t = Number(raw.temperature);
-  if (Number.isFinite(t) && t >= 0) out.temperature = Math.min(1.2, t);
-  const r = String(raw.reasoning_effort ?? "").toLowerCase().trim();
-  if (ALLOWED_REASONING.includes(r)) out.reasoningEffort = r as AiOverrides["reasoningEffort"];
-  const extra = typeof raw.extra_instructions === "string" ? raw.extra_instructions.trim() : "";
-  if (extra) out.extraInstructions = extra.slice(0, MAX_EXTRA_INSTRUCTIONS);
-  return out;
-}
-
-/**
- * Maps a requested reasoning level onto what each model actually accepts.
- * gpt-oss understands low/medium/high; the qwen spec only ever used low/high in
- * this file, so "medium" becomes "high" instead of risking a 400 from upstream.
- */
-export function applyOverrides(spec: ModelSpec, o: AiOverrides): ModelSpec {
-  const tuned: ModelSpec = { ...spec };
-  if (o.temperature !== null) tuned.temperature = o.temperature;
-  if (o.reasoningEffort && spec.reasoning_effort) {
-    if (spec.model.startsWith("openai/gpt-oss")) {
-      tuned.reasoning_effort = o.reasoningEffort;
-    } else {
-      tuned.reasoning_effort = o.reasoningEffort === "medium" ? "high" : o.reasoningEffort;
-    }
-  }
-  return tuned;
-}
 
 const SEARCH_TRIGGER_RE = new RegExp(
   "(\\?|найди|поищи|погугли|поиск|кто так(ой|ая)|что так(ое|ая)|новости|сегодня|актуальн|последн|курс [а-я]|погода|сколько стоит|цена|release|who is|what is|news|search|today|latest|price|weather)",
@@ -352,6 +254,35 @@ function toGroqMessages(systemPrompt: string, contents: any[], webContext: strin
   return out;
 }
 
+/** Explicit AI_SEND_REASONING_EFFORT override: true / false / null (auto). */
+function explicitReasoningEnv(): boolean | null {
+  const raw = (Deno.env.get("AI_SEND_REASONING_EFFORT") ?? "").trim().toLowerCase();
+  if (raw === "1" || raw === "true" || raw === "yes") return true;
+  if (raw === "0" || raw === "false" || raw === "no") return false;
+  return null;
+}
+
+/**
+ * Reads probed per-model reasoning levels (ai_model_capabilities). Any error
+ * (table not created yet, DB hiccup) → empty map, which falls back to the
+ * static per-model defaults.
+ */
+async function loadModelLevelsForOverrides(): Promise<CapabilitiesMap> {
+  try {
+    const admin = getServiceClient();
+    const { data, error } = await admin.from("ai_model_capabilities").select("model, reasoning_levels");
+    if (error || !Array.isArray(data)) return {};
+    const map: CapabilitiesMap = {};
+    for (const row of data) {
+      const model = String(row?.model ?? "").trim();
+      if (model) map[model] = { reasoning_levels: normalizeLevels(row.reasoning_levels), available: true };
+    }
+    return map;
+  } catch (_e) {
+    return {};
+  }
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -379,15 +310,6 @@ export async function handler(req: Request): Promise<Response> {
       // misconfigured value — say so loudly instead of leaking an opaque upstream 403.
       return errJson(503, "AI_CONFIG_ERROR", "GROQ_API_KEY is malformed: Groq keys start with 'gsk_'. Update the GROQ_API_KEY (or AI_API_KEY) secret with a key from console.groq.com/apikeys");
     }
-
-    // reasoning_effort is a Groq-specific extension. Custom providers receive it
-    // only when explicitly enabled via AI_SEND_REASONING_EFFORT=1.
-    const sendReasoningEffort = (() => {
-      const raw = (Deno.env.get("AI_SEND_REASONING_EFFORT") ?? "").trim().toLowerCase();
-      if (raw === "1" || raw === "true" || raw === "yes") return true;
-      if (raw === "0" || raw === "false" || raw === "no") return false;
-      return isGroqEndpoint(chatUrl);
-    })();
 
     // Rate limiting (cooldown)
     const now = Date.now();
@@ -562,6 +484,9 @@ ${overrides.extraInstructions}`
     }
 
     const chain = hasImage ? resolveModelChain("vision") : resolveModelChain(canonicalPersona);
+    // Per-model reasoning levels: probed capabilities override the static defaults.
+    const capsMap: CapabilitiesMap = overrides.reasoningEffort ? await loadModelLevelsForOverrides() : {};
+    const explicitReasoning = explicitReasoningEnv();
     const groqMessages = toGroqMessages(systemPrompt, contents, webContext);
     const visionFallbackNotice = hasImage
       ? "\n\n(Analysis of the attached image is temporarily unavailable; answering the text part.)"
@@ -575,7 +500,8 @@ ${overrides.extraInstructions}`
     for (const spec of chain) {
       try {
         attemptedModels.push(spec.model);
-        const tuned = applyOverrides(spec, overrides);
+        const capsForModel = capsMap[spec.model]?.reasoning_levels;
+        const tuned = applyOverrides(spec, overrides, capsForModel);
         const reqBody: any = {
           model: tuned.model,
           messages: groqMessages,
@@ -584,7 +510,9 @@ ${overrides.extraInstructions}`
           top_p: tuned.top_p,
           stop: null,
         };
-        if (sendReasoningEffort && tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
+        const allowReasoning = explicitReasoning ??
+          (isGroqEndpoint(chatUrl) || (capsForModel !== undefined && capsForModel.length > 0));
+        if (allowReasoning && tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
         const res = await fetch(chatUrl, {
           method: "POST",
           headers: {
@@ -627,7 +555,8 @@ ${overrides.extraInstructions}`
       });
       const spec = resolveModelChain(canonicalPersona)[0];
       attemptedModels.push(spec.model + " (text-only retry)");
-      const tunedRetry = applyOverrides(spec, overrides);
+      const capsRetry = capsMap[spec.model]?.reasoning_levels;
+      const tunedRetry = applyOverrides(spec, overrides, capsRetry);
       try {
         const reqBody: any = {
           model: tunedRetry.model,
@@ -637,7 +566,9 @@ ${overrides.extraInstructions}`
           top_p: tunedRetry.top_p,
           stop: null,
         };
-        if (sendReasoningEffort && tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
+        const allowRetryReasoning = explicitReasoning ??
+          (isGroqEndpoint(chatUrl) || (capsRetry !== undefined && capsRetry.length > 0));
+        if (allowRetryReasoning && tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
         const res = await fetch(chatUrl, {
           method: "POST",
           headers: {
