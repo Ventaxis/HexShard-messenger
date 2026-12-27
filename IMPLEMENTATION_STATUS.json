@@ -1,17 +1,17 @@
 {
   "project": "HexShard Messenger",
-  "version": "1.20.0",
-  "versionCode": 45,
-  "releaseTag": "v1.20.0",
+  "version": "1.21.0",
+  "versionCode": 46,
+  "releaseTag": "v1.21.0",
   "date": "2026-12-27",
   "branch": "main-fixed",
-  "commit": "3f842f9",
+  "commit": "7e9f04f",
   "platform": {
     "client": "Android 12+ (minSdk 31, targetSdk 36), Kotlin 2.2.10, Jetpack Compose Material 3, single Activity, manual Dagger AppComponent",
     "localStorage": "Room database v16 + SQLCipher (sqlcipher-android 4.22.0, AES-256) + EncryptedSharedPreferences",
     "backend": "Supabase PostgreSQL + RLS, Storage, Realtime WebSockets, 14 Deno edge functions"
   },
-  "securityAudit": "Last round 2026-12-27 (v1.20.0: moderation wave 2 — report on a specific message, GROUP block guard, moderation-admin edge + moderation_actions audit, list_blocked_users, wider entry points, runtime fixes for calls/app lock/push; independent security review in the same wave); earlier 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; v1.18.0 review); AI provider switchable via secrets (AI_CHAT_URL/AI_API_KEY/AI_MODELS_*); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
+  "securityAudit": "Last round 2026-12-27 (v1.21.0: per-persona AI settings + per-model reasoning capabilities via ai-models 5-hour probe, strict level application; earlier v1.20.0 moderation wave). Previous round 2026-12-27 (v1.20.0: moderation wave 2 — report on a specific message, GROUP block guard, moderation-admin edge + moderation_actions audit, list_blocked_users, wider entry points, runtime fixes for calls/app lock/push; independent security review in the same wave); earlier 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; v1.18.0 review); AI provider switchable via secrets (AI_CHAT_URL/AI_API_KEY/AI_MODELS_*); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
   "features": {
     "e2ee": {
       "status": "implemented",
@@ -62,7 +62,7 @@
     },
     "ai": {
       "status": "implemented",
-      "summary": "Two personas: Ventaxis AI (id ventaxis) and HexShard AI (id hexagon); server-owned prompts and model fallback chain on Groq (OpenAI-compatible), optional Tavily web search, image prompts in AI chat, encrypted AI history, .hexbak export/import, durable daily quota (ai_usage_daily) and cooldown, strict persona validation Provider is switchable via Supabase secrets AI_CHAT_URL / AI_API_KEY / AI_MODELS_VENTAXIS|HEXAGON|VISION (default Groq, no app update needed); 4 tests cover provider overrides.",
+      "summary": "Two personas: Ventaxis AI (id ventaxis) and HexShard AI (id hexagon); server-owned prompts and model fallback chain on Groq (OpenAI-compatible), optional Tavily web search, image prompts in AI chat, encrypted AI history, .hexbak export/import, durable daily quota (ai_usage_daily) and cooldown, strict persona validation Provider is switchable via Supabase secrets AI_CHAT_URL / AI_API_KEY / AI_MODELS_VENTAXIS|HEXAGON|VISION (default Groq, no app update needed); 4 tests cover provider overrides. Per-persona settings (temperature, reasoning level, extra instructions stored separately for hexagon/ventaxis); per-model reasoning capabilities from ai-models (5-hour probe, ai_model_capabilities) — strict: unsupported level is neither offered nor translated, model keeps its default; UI shows only levels of the active persona primary model.",
       "files": [
         "app/src/main/java/com/example/network/AiAssistantService.kt",
         "app/src/main/java/com/example/network/AiModelConfig.kt",
@@ -70,9 +70,14 @@
         "app/src/main/java/com/example/ui/AiSettingsDialog.kt",
         "app/src/main/java/com/example/crypto/AiBackupManager.kt",
         "supabase/functions/ai-assistant/index.ts",
-        "supabase/migrations/20261114210000_ai_usage_daily.sql"
+        "supabase/migrations/20261114210000_ai_usage_daily.sql",
+        "supabase/functions/_shared/ai-provider.ts",
+        "supabase/functions/ai-models/index.ts",
+        "supabase/migrations/20261229000000_ai_model_capabilities.sql",
+        "app/src/main/java/com/example/network/AiCapabilities.kt",
+        "app/src/test/java/com/example/AiSettingsPersonaTest.kt"
       ],
-      "limitation": "Requires owner-managed server secrets GROQ_API_KEY (and optional TAVILY_API_KEY); AI chat cannot be deleted"
+      "limitation": "ai-models and ai-assistant v6 deployed; migration 20261229000000 applied; probed on production: qwen3.8-omni-flash / glm-5.3-flash / deepseek-v4.1-flash-1214 accept low/medium/high, deepseek-v4.1-flash-1017 no reasoning levels (vision still worked through glm-5.3-flash). Static fallbacks: hexagon qwen low/high, ventaxis gpt-oss low/medium/high until the first probe."
     },
     "virtualNumbers": {
       "status": "implemented",
@@ -543,9 +548,9 @@
   ],
   "migrations": {
     "directory": "supabase/migrations",
-    "count": 44,
+    "count": 45,
     "first": "20260908000000_hexshard_v11_schema.sql",
-    "latest": "20261228000300_list_blocked.sql",
+    "latest": "20261229000000_ai_model_capabilities.sql",
     "recent": [
       "20261223000000_push_rate_limits.sql",
       "20261223000100_share_token_clamp_and_bucket_hardening.sql",
@@ -557,15 +562,17 @@
       "20261228000000_report_message.sql",
       "20261228000100_moderation_admin.sql",
       "20261228000200_group_moderation.sql",
-      "20261228000300_list_blocked.sql"
+      "20261228000300_list_blocked.sql",
+      "20261229000000_ai_model_capabilities.sql"
     ],
-    "notes": "Count at v1.20.0. All four 2026-12-28 migrations were dry-run in a rolled-back transaction against production (201) and applied before the 1.20.0 release."
+    "notes": "Count at v1.21.0. ai_model_capabilities migration dry-run in a rolled-back transaction (201) and applied to production before the release."
   },
   "edgeFunctions": {
     "directory": "supabase/functions",
-    "count": 14,
+    "count": 15,
     "names": [
       "ai-assistant",
+      "ai-models",
       "confirm-virtual-number",
       "create-telegram-challenge",
       "delete-account",
@@ -587,15 +594,15 @@
   },
   "tests": {
     "android": {
-      "files": 27,
-      "testCases": 151,
+      "files": 28,
+      "testCases": 156,
       "frameworks": "JUnit4, Robolectric 4.16.1, Roborazzi, MockK, MockWebServer, Truth",
       "command": "./gradlew :app:testDebugUnitTest",
       "executedInThisPass": false
     },
     "deno": {
-      "files": 10,
-      "testCases": 115,
+      "files": 11,
+      "testCases": 125,
       "command": "deno test -A supabase/functions/_tests/",
       "executedInThisPass": true
     }
