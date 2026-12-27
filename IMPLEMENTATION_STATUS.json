@@ -1,17 +1,17 @@
 {
   "project": "HexShard Messenger",
-  "version": "1.19.0",
-  "versionCode": 44,
-  "releaseTag": "v1.19.0",
-  "date": "2026-12-26",
+  "version": "1.20.0",
+  "versionCode": 45,
+  "releaseTag": "v1.20.0",
+  "date": "2026-12-27",
   "branch": "main-fixed",
-  "commit": "674b3f3",
+  "commit": "3f842f9",
   "platform": {
     "client": "Android 12+ (minSdk 31, targetSdk 36), Kotlin 2.2.10, Jetpack Compose Material 3, single Activity, manual Dagger AppComponent",
     "localStorage": "Room database v16 + SQLCipher (sqlcipher-android 4.22.0, AES-256) + EncryptedSharedPreferences",
-    "backend": "Supabase PostgreSQL + RLS, Storage, Realtime WebSockets, 12 Deno edge functions"
+    "backend": "Supabase PostgreSQL + RLS, Storage, Realtime WebSockets, 14 Deno edge functions"
   },
-  "securityAudit": "Last round 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; earlier v1.18.0 review: bugs/security, Compose UX, features/architecture); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
+  "securityAudit": "Last round 2026-12-27 (v1.20.0: moderation wave 2 — report on a specific message, GROUP block guard, moderation-admin edge + moderation_actions audit, list_blocked_users, wider entry points, runtime fixes for calls/app lock/push; independent security review in the same wave); earlier 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; v1.18.0 review); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
   "features": {
     "e2ee": {
       "status": "implemented",
@@ -204,14 +204,23 @@
     },
     "moderation": {
       "status": "implemented",
-      "summary": "Block/unblock/report users: server tables blocked_users + content_reports with RLS, SECURITY DEFINER RPCs block_user/unblock_user/report_user, trigger + RPC enforcement blocking DIRECT messages and direct-conversation creation and push pings between blocked pairs; client ModerationRepository + ChatViewModel state + PeerProfileDialog block/report dialogs",
+      "summary": "Block/unblock/report: blocked_users + content_reports with RLS, SECURITY DEFINER RPCs block_user/unblock_user/report_user (10 reports/hour per reporter, advisory lock), message-scoped reports via is_reportable_message (sender=target, DIRECT, same chat), guard trigger blocks direct PostgREST inserts, trigger + RPC enforcement blocking DIRECT messages/push and GROUP messages from a blocked user when a blocker is in the group (blocked_in_group); list_blocked_users RPC + Blocked users dialog in Settings; moderation-admin Deno edge function (JWT + MODERATION_ADMIN_IDS allowlist, fail-closed 503 when unset; list/get/update) with append-only moderation_actions audit via service_role-only RPC moderation_set_report_status; client ModerationRepository + ChatViewModel state + PeerProfileDialog, chat menu, message long-press and chat-list menu entry points, blocked banner/input hint",
       "files": [
         "supabase/migrations/20261227000000_block_report.sql",
         "app/src/main/java/com/example/data/repository/ModerationRepository.kt",
         "app/src/main/java/com/example/ui/PeerProfileDialog.kt",
-        "app/src/main/java/com/example/ui/ChatViewModel.kt"
+        "app/src/main/java/com/example/ui/ChatViewModel.kt",
+        "supabase/migrations/20261228000000_report_message.sql",
+        "supabase/migrations/20261228000100_moderation_admin.sql",
+        "supabase/migrations/20261228000200_group_moderation.sql",
+        "supabase/migrations/20261228000300_list_blocked.sql",
+        "supabase/functions/moderation-admin/index.ts",
+        "app/src/main/java/com/example/ui/ModerationUi.kt",
+        "app/src/main/java/com/example/ui/BlockedUsersDialog.kt",
+        "app/src/test/java/com/example/ModerationRepositoryTest.kt",
+        "supabase/functions/_tests/moderation_admin.test.ts"
       ],
-      "limitation": "GROUP chats are not covered by block enforcement; no admin moderation console (service_role reads content_reports)"
+      "limitation": "GROUP block enforcement is deny-send (blocked user cannot post in a group where a blocker is a member); old messages stay visible (no per-viewer hiding); no admin web UI (moderation-admin edge + SQL audit only; MODERATION_ADMIN_IDS secret must be configured); reports on AI replies and on GROUP messages are not offered yet; moderation UI strings partially localized in AppStringsExtras"
     },
     "passwordRecovery": {
       "status": "implemented",
@@ -487,7 +496,7 @@
       "id": "B09",
       "title": "Block / report users",
       "status": "implemented",
-      "notes": "Implemented in 1.19.0: blocked_users/content_reports migration (RLS + RPCs + trigger enforcement + send/push guards), ModerationRepository, ChatViewModel, PeerProfileDialog block/report UI."
+      "notes": "Implemented in 1.19.0–1.20.0: blocked_users/content_reports + RLS/RPC/triggers (DIRECT + GROUP deny-send), message-scoped reports, moderation-admin edge + moderation_actions audit, list_blocked_users + Blocked users dialog, profile/chat-menu/message-menu entry points, blocked banner. Admin web UI and AI/GROUP report targets remain separate items."
     },
     {
       "id": "B10",
@@ -534,9 +543,9 @@
   ],
   "migrations": {
     "directory": "supabase/migrations",
-    "count": 40,
+    "count": 44,
     "first": "20260908000000_hexshard_v11_schema.sql",
-    "latest": "20261227000100_password_reset.sql",
+    "latest": "20261228000300_list_blocked.sql",
     "recent": [
       "20261223000000_push_rate_limits.sql",
       "20261223000100_share_token_clamp_and_bucket_hardening.sql",
@@ -544,19 +553,24 @@
       "20261225000000_round2_security_fixes.sql",
       "20261226000000_push_rate_limit_atomic.sql",
       "20261227000000_block_report.sql",
-      "20261227000100_password_reset.sql"
+      "20261227000100_password_reset.sql",
+      "20261228000000_report_message.sql",
+      "20261228000100_moderation_admin.sql",
+      "20261228000200_group_moderation.sql",
+      "20261228000300_list_blocked.sql"
     ],
-    "notes": "Count at v1.19.0. Both 2026-12-27 migrations were dry-run in a rolled-back transaction against production and applied before the 1.19.0 release."
+    "notes": "Count at v1.20.0. All four 2026-12-28 migrations were dry-run in a rolled-back transaction against production (201) and applied before the 1.20.0 release."
   },
   "edgeFunctions": {
     "directory": "supabase/functions",
-    "count": 13,
+    "count": 14,
     "names": [
       "ai-assistant",
       "confirm-virtual-number",
       "create-telegram-challenge",
       "delete-account",
       "dev-mode",
+      "moderation-admin",
       "reserve-virtual-number",
       "reset-password",
       "send-push",
@@ -573,15 +587,15 @@
   },
   "tests": {
     "android": {
-      "files": 26,
-      "testCases": 123,
+      "files": 27,
+      "testCases": 151,
       "frameworks": "JUnit4, Robolectric 4.16.1, Roborazzi, MockK, MockWebServer, Truth",
       "command": "./gradlew :app:testDebugUnitTest",
       "executedInThisPass": false
     },
     "deno": {
-      "files": 9,
-      "testCases": 93,
+      "files": 10,
+      "testCases": 111,
       "command": "deno test -A supabase/functions/_tests/",
       "executedInThisPass": true
     }
@@ -590,5 +604,6 @@
     "build": ".github/workflows/build.yml — push/PR to main-fixed + workflow_dispatch: Deno tests, Android unit tests, debug APK artifact",
     "release": ".github/workflows/release.yml — push tag v*: tag/versionName/positive versionCode pre-flight check, Deno tests, Android unit tests, signed release APK, 16 KB ELF + zipalign check, update.json + sha256, GitHub Release",
     "releaseVersionRule": "Tag must equal 'v' + versionName from app/build.gradle.kts; versionCode must be a positive integer"
-  }
+  },
+  "qa": null
 }
