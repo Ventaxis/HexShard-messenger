@@ -11,7 +11,7 @@ Deno.env.set("SUPABASE_URL", "https://stub.supabase.co");
 Deno.env.set("SUPABASE_ANON_KEY", "stub-anon-key");
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "stub-service-key");
 
-const { handler, stripThink, shouldSearch, sanitizeOverrides, applyOverrides } =
+const { handler, stripThink, shouldSearch, sanitizeOverrides, applyOverrides, resolveChatUrl, resolveApiKey, resolveModelChain } =
   await import("../ai-assistant/index.ts");
 
 const groqCalls: string[] = [];
@@ -31,7 +31,7 @@ function installFetchStub(opts: { groqBody?: unknown; groqStatus?: number } = {}
         )
       );
     }
-    if (url.includes("api.groq.com")) {
+    if (url.includes("api.groq.com") || url.includes("openrouter.ai")) {
       groqCalls.push(url);
       try {
         groqBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
@@ -398,5 +398,77 @@ Deno.test("each persona ships its own system prompt to the model", async () => {
     } finally {
       restoreFetch();
     }
+  }
+});
+
+// --- Provider configurability (AI_CHAT_URL / AI_API_KEY / AI_MODELS_*) ---
+
+Deno.test("AI provider settings default to the Groq endpoint, key and models", () => {
+  const prevUrl = Deno.env.get("AI_CHAT_URL");
+  const prevBase = Deno.env.get("AI_BASE_URL");
+  const prevKey = Deno.env.get("AI_API_KEY");
+  const prevModels = Deno.env.get("AI_MODELS_VENTAXIS");
+  try {
+    Deno.env.delete("AI_CHAT_URL");
+    Deno.env.delete("AI_BASE_URL");
+    assertEquals(resolveChatUrl(), "https://api.groq.com/openai/v1/chat/completions");
+    Deno.env.delete("AI_API_KEY");
+    assertEquals(resolveApiKey(), Deno.env.get("GROQ_API_KEY") ?? "");
+    Deno.env.delete("AI_MODELS_VENTAXIS");
+    assertEquals(resolveModelChain("ventaxis")[0].model, "openai/gpt-oss-120b");
+  } finally {
+    if (prevUrl !== undefined) Deno.env.set("AI_CHAT_URL", prevUrl);
+    if (prevBase !== undefined) Deno.env.set("AI_BASE_URL", prevBase);
+    if (prevKey !== undefined) Deno.env.set("AI_API_KEY", prevKey);
+    if (prevModels !== undefined) Deno.env.set("AI_MODELS_VENTAXIS", prevModels);
+  }
+});
+
+Deno.test("AI_CHAT_URL accepts a base URL or a full chat/completions URL", () => {
+  const prev = Deno.env.get("AI_CHAT_URL");
+  try {
+    Deno.env.set("AI_CHAT_URL", "https://openrouter.ai/api/v1/");
+    assertEquals(resolveChatUrl(), "https://openrouter.ai/api/v1/chat/completions");
+    Deno.env.set("AI_CHAT_URL", "https://api.openai.com/v1/chat/completions");
+    assertEquals(resolveChatUrl(), "https://api.openai.com/v1/chat/completions");
+  } finally {
+    if (prev !== undefined) Deno.env.set("AI_CHAT_URL", prev);
+    else Deno.env.delete("AI_CHAT_URL");
+  }
+});
+
+Deno.test("AI_MODELS_<KIND> replaces the chain and drops Groq-only reasoning_effort", () => {
+  const prev = Deno.env.get("AI_MODELS_HEXAGON");
+  try {
+    Deno.env.set("AI_MODELS_HEXAGON", "gpt-4o-mini, gpt-4o");
+    const chain = resolveModelChain("hexagon");
+    assertEquals(chain.map((s) => s.model), ["gpt-4o-mini", "gpt-4o"]);
+    assertEquals(chain[0].reasoning_effort, undefined);
+    assertEquals(chain[0].max_completion_tokens, 2048);
+  } finally {
+    if (prev !== undefined) Deno.env.set("AI_MODELS_HEXAGON", prev);
+    else Deno.env.delete("AI_MODELS_HEXAGON");
+  }
+});
+
+Deno.test("custom provider: non-Groq key is accepted and reasoning_effort is not sent", async () => {
+  installFetchStub();
+  const prevUrl = Deno.env.get("AI_CHAT_URL");
+  const prevKey = Deno.env.get("AI_API_KEY");
+  const prevModels = Deno.env.get("AI_MODELS_HEXAGON");
+  try {
+    Deno.env.set("AI_CHAT_URL", "https://openrouter.ai/api/v1");
+    Deno.env.set("AI_API_KEY", "sk-or-v1-not-a-groq-key");
+    Deno.env.set("AI_MODELS_HEXAGON", "openai/gpt-4o-mini");
+    const res = await handler(aiRequest("hexagon", "tok-custom-provider"));
+    assertEquals(res.status, 200);
+    assertEquals(groqCalls[0], "https://openrouter.ai/api/v1/chat/completions");
+    assertEquals(groqBodies[0].model, "openai/gpt-4o-mini");
+    assertEquals("reasoning_effort" in groqBodies[0], false, "custom provider must not receive Groq-only reasoning_effort");
+  } finally {
+    if (prevUrl !== undefined) Deno.env.set("AI_CHAT_URL", prevUrl); else Deno.env.delete("AI_CHAT_URL");
+    if (prevKey !== undefined) Deno.env.set("AI_API_KEY", prevKey); else Deno.env.delete("AI_API_KEY");
+    if (prevModels !== undefined) Deno.env.set("AI_MODELS_HEXAGON", prevModels); else Deno.env.delete("AI_MODELS_HEXAGON");
+    restoreFetch();
   }
 });

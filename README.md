@@ -33,7 +33,7 @@ only ever sees ciphertext and minimal metadata.
 | 📞 | **+999 virtual numbers** | Anonymous identities without a phone number or SIM |
 | 📨 | **Durable outbox** | Messages survive crashes, offline gaps and retries; idempotent delivery with tombstones |
 | 🛡️ | **Signature quarantine** | Messages failing peer-signature verification are withheld (content never displayed) and marked unverified |
-| 🤖 | **AI personas** | Ventaxis AI & HexShard AI served by server-governed edge functions on Groq, strict persona validation, per-user quotas |
+| 🤖 | **AI personas** | Ventaxis AI & HexShard AI served by server-governed edge functions on an OpenAI-compatible LLM provider (default Groq; the provider URL, key and model chains are switchable via Supabase secrets `AI_CHAT_URL`, `AI_API_KEY`, `AI_MODELS_VENTAXIS/HEXAGON/VISION` without an app update), strict persona validation, per-user quotas |
 | 📡 | **Realtime sync** | Supabase WebSockets with paginated catch-up, per-page cursor checkpointing and token-refresh queueing |
 | 📞 | **1:1 P2P calls** | Audio-only WebRTC calls over private Supabase Realtime topics, with microphone foreground service, CallStyle notification, full-screen incoming intent and notification actions; STUN only (no TURN), no video yet |
 | 🚫 | **Block & report** | Server-enforced blocking (`blocked_users` + RLS + RPC + trigger guards: DIRECT chats, GROUP deny-send, messages and push), in-app reporting from the chat list, chat header, message long-press and peer profile (reason + up to 500 characters of details; a specific message can be reported from a DIRECT chat), a "Blocked" list in Settings, and an admin moderation edge function with an append-only audit log |

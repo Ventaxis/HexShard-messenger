@@ -11,7 +11,7 @@
     "localStorage": "Room database v16 + SQLCipher (sqlcipher-android 4.22.0, AES-256) + EncryptedSharedPreferences",
     "backend": "Supabase PostgreSQL + RLS, Storage, Realtime WebSockets, 14 Deno edge functions"
   },
-  "securityAudit": "Last round 2026-12-27 (v1.20.0: moderation wave 2 — report on a specific message, GROUP block guard, moderation-admin edge + moderation_actions audit, list_blocked_users, wider entry points, runtime fixes for calls/app lock/push; independent security review in the same wave); earlier 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; v1.18.0 review); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
+  "securityAudit": "Last round 2026-12-27 (v1.20.0: moderation wave 2 — report on a specific message, GROUP block guard, moderation-admin edge + moderation_actions audit, list_blocked_users, wider entry points, runtime fixes for calls/app lock/push; independent security review in the same wave); earlier 2026-12-26 (v1.19.0: 8-agent feature/security wave — block/report, password recovery, app lock + FLAG_SECURE, background calls, content-free FCM, design/l10n; v1.18.0 review); AI provider switchable via secrets (AI_CHAT_URL/AI_API_KEY/AI_MODELS_*); tracked trade-offs S-1..S-10 live in docs/SECURITY.md",
   "features": {
     "e2ee": {
       "status": "implemented",
@@ -62,7 +62,7 @@
     },
     "ai": {
       "status": "implemented",
-      "summary": "Two personas: Ventaxis AI (id ventaxis) and HexShard AI (id hexagon); server-owned prompts and model fallback chain on Groq (OpenAI-compatible), optional Tavily web search, image prompts in AI chat, encrypted AI history, .hexbak export/import, durable daily quota (ai_usage_daily) and cooldown, strict persona validation",
+      "summary": "Two personas: Ventaxis AI (id ventaxis) and HexShard AI (id hexagon); server-owned prompts and model fallback chain on Groq (OpenAI-compatible), optional Tavily web search, image prompts in AI chat, encrypted AI history, .hexbak export/import, durable daily quota (ai_usage_daily) and cooldown, strict persona validation Provider is switchable via Supabase secrets AI_CHAT_URL / AI_API_KEY / AI_MODELS_VENTAXIS|HEXAGON|VISION (default Groq, no app update needed); 4 tests cover provider overrides.",
       "files": [
         "app/src/main/java/com/example/network/AiAssistantService.kt",
         "app/src/main/java/com/example/network/AiModelConfig.kt",
@@ -595,7 +595,7 @@
     },
     "deno": {
       "files": 10,
-      "testCases": 111,
+      "testCases": 115,
       "command": "deno test -A supabase/functions/_tests/",
       "executedInThisPass": true
     }

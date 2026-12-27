@@ -1,5 +1,12 @@
 // HexShard AI assistant (Edge Function)
-// - LLM backend: Groq (OpenAI-compatible chat completions), key: GROQ_API_KEY
+// - LLM backend: OpenAI-compatible chat completions. Defaults to Groq (GROQ_API_KEY).
+//   To switch the provider set Supabase secrets (no app update needed — the client
+//   only ever calls this function):
+//     AI_CHAT_URL   full .../chat/completions URL or a base such as https://openrouter.ai/api/v1
+//     AI_API_KEY    provider key (falls back to GROQ_API_KEY when unset)
+//     AI_MODELS_VENTAXIS / AI_MODELS_HEXAGON / AI_MODELS_VISION — comma-separated
+//                   model fallback chains (first = primary); defaults are the Groq chain
+//     AI_SEND_REASONING_EFFORT=1  send reasoning_effort to a custom provider (Groq always gets it)
 // - Web search: Tavily (optional, key: TAVILY_API_KEY) — when available, recent
 //   web results are injected as context for search-like questions
 // - External contract unchanged: {persona_id, messages} -> {reply, persona_id, model}
@@ -54,7 +61,28 @@ export const MAX_DAILY_REQUESTS_PER_USER = 500;
 const memoryRateLimit = new Map<string, number>();
 
 const TAVILY_API_KEY = Deno.env.get("TAVILY_API_KEY") ?? "";
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const DEFAULT_AI_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
+
+/** OpenAI-compatible chat-completions endpoint (AI_CHAT_URL / AI_BASE_URL, default Groq). */
+export function resolveChatUrl(): string {
+  const raw = (Deno.env.get("AI_CHAT_URL") ?? Deno.env.get("AI_BASE_URL") ?? "").trim();
+  if (!raw) return DEFAULT_AI_CHAT_URL;
+  const trimmed = raw.replace(/\/+$/, "");
+  return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
+}
+
+/** Provider API key: AI_API_KEY first, legacy GROQ_API_KEY as fallback. */
+export function resolveApiKey(): string {
+  return (Deno.env.get("AI_API_KEY") ?? Deno.env.get("GROQ_API_KEY") ?? "").trim();
+}
+
+export function isGroqEndpoint(url: string): boolean {
+  try {
+    return new URL(url).hostname === "api.groq.com";
+  } catch (_e) {
+    return false;
+  }
+}
 const SUPABASE_REGION = Deno.env.get("SUPABASE_REGION") ?? "unknown";
 
 /** Uniform error shape with a diagnostic meta block (region, limits, attempted model). */
@@ -130,7 +158,7 @@ interface ModelSpec {
   top_p: number;
   reasoning_effort?: string;
 }
-const MODEL_CHAINS: Record<string, ModelSpec[]> = {
+const DEFAULT_MODEL_CHAINS: Record<string, ModelSpec[]> = {
   ventaxis: [
     // «поиск с размышлением»: the deep persona reasons at HIGH effort — slower
     // but materially smarter on technical and analytical questions.
@@ -148,6 +176,35 @@ const MODEL_CHAINS: Record<string, ModelSpec[]> = {
     { model: "qwen/qwen3.8-27b", temperature: 0.6, max_completion_tokens: 2048, top_p: 0.95, reasoning_effort: "low" },
   ],
 };
+
+/**
+ * Effective fallback chain for a persona/vision kind. AI_MODELS_<KIND>
+ * (comma-separated, primary first) replaces the model names while keeping the
+ * default sampling parameters of that chain; unknown models get no
+ * reasoning_effort (a Groq-specific field).
+ */
+export function resolveModelChain(kind: string): ModelSpec[] {
+  const defaults = DEFAULT_MODEL_CHAINS[kind] ?? DEFAULT_MODEL_CHAINS.hexagon;
+  const raw = (Deno.env.get(`AI_MODELS_${kind.toUpperCase()}`) ?? "").trim();
+  if (!raw) return defaults;
+  const names = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s.length <= 200)
+    .slice(0, 6);
+  if (names.length === 0) return defaults;
+  const template = defaults[0];
+  return names.map((model) => {
+    const known = defaults.find((d) => d.model === model);
+    if (known) return { ...known };
+    return {
+      model,
+      temperature: template.temperature,
+      max_completion_tokens: template.max_completion_tokens,
+      top_p: template.top_p,
+    };
+  });
+}
 
 // Per-user tuning sent by the app. It can adjust style and depth, never model
 // choice, identity or limits: every field is clamped here, server-side.
@@ -309,17 +366,28 @@ export async function handler(req: Request): Promise<Response> {
       );
     }
 
-    // Read the key per request: secrets rotate without an isolate restart.
-    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") ?? "";
-    if (!GROQ_API_KEY) {
+    // Read provider settings per request: secrets rotate without an isolate restart.
+    // AI_CHAT_URL / AI_API_KEY select the OpenAI-compatible provider (default: Groq).
+    const chatUrl = resolveChatUrl();
+    const apiKey = resolveApiKey();
+    if (!apiKey) {
       return errJson(503, "AI_UNAVAILABLE", "AI service configuration is missing on the server.");
     }
 
-    if (!GROQ_API_KEY.startsWith("gsk_")) {
+    if (isGroqEndpoint(chatUrl) && !apiKey.startsWith("gsk_")) {
       // Groq API keys always start with "gsk_". Anything else in the secret is a
       // misconfigured value — say so loudly instead of leaking an opaque upstream 403.
-      return errJson(503, "AI_CONFIG_ERROR", "GROQ_API_KEY is malformed: Groq keys start with 'gsk_'. Update the GROQ_API_KEY secret with a key from console.groq.com/apikeys");
+      return errJson(503, "AI_CONFIG_ERROR", "GROQ_API_KEY is malformed: Groq keys start with 'gsk_'. Update the GROQ_API_KEY (or AI_API_KEY) secret with a key from console.groq.com/apikeys");
     }
+
+    // reasoning_effort is a Groq-specific extension. Custom providers receive it
+    // only when explicitly enabled via AI_SEND_REASONING_EFFORT=1.
+    const sendReasoningEffort = (() => {
+      const raw = (Deno.env.get("AI_SEND_REASONING_EFFORT") ?? "").trim().toLowerCase();
+      if (raw === "1" || raw === "true" || raw === "yes") return true;
+      if (raw === "0" || raw === "false" || raw === "no") return false;
+      return isGroqEndpoint(chatUrl);
+    })();
 
     // Rate limiting (cooldown)
     const now = Date.now();
@@ -493,13 +561,13 @@ ${overrides.extraInstructions}`
       webContext = await tavilySearch(lastUserText);
     }
 
-    const chain = hasImage ? MODEL_CHAINS.vision : MODEL_CHAINS[canonicalPersona];
+    const chain = hasImage ? resolveModelChain("vision") : resolveModelChain(canonicalPersona);
     const groqMessages = toGroqMessages(systemPrompt, contents, webContext);
     const visionFallbackNotice = hasImage
       ? "\n\n(Analysis of the attached image is temporarily unavailable; answering the text part.)"
       : "";
 
-    // Invoke Groq with model fallback chain
+    // Invoke the configured provider with the model fallback chain
     let reply: string | null = null;
     let usedModel = "";
     let lastUpstreamStatus = 0;
@@ -516,11 +584,11 @@ ${overrides.extraInstructions}`
           top_p: tuned.top_p,
           stop: null,
         };
-        if (tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
-        const res = await fetch(GROQ_URL, {
+        if (sendReasoningEffort && tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
+        const res = await fetch(chatUrl, {
           method: "POST",
           headers: {
-            "Authorization": `Bearer ${GROQ_API_KEY}`,
+            "Authorization": `Bearer ${apiKey}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify(reqBody),
@@ -547,7 +615,7 @@ ${overrides.extraInstructions}`
     if (!reply && hasImage) {
       // Vision models unavailable/failed: the promised graceful degradation — retry the
       // primary TEXT model with image parts stripped. Content arrays must be flattened
-      // back to plain strings: text-only Groq models reject part-array content.
+      // back to plain strings: text-only OpenAI-compatible models reject part-array content.
       const textOnly = groqMessages.map((m: any) => {
         if (!Array.isArray(m.content)) return m;
         const text = m.content
@@ -557,7 +625,7 @@ ${overrides.extraInstructions}`
           .trim();
         return { ...m, content: text || "Describe the image." };
       });
-      const spec = MODEL_CHAINS[canonicalPersona][0];
+      const spec = resolveModelChain(canonicalPersona)[0];
       attemptedModels.push(spec.model + " (text-only retry)");
       const tunedRetry = applyOverrides(spec, overrides);
       try {
@@ -569,11 +637,11 @@ ${overrides.extraInstructions}`
           top_p: tunedRetry.top_p,
           stop: null,
         };
-        if (tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
-        const res = await fetch(GROQ_URL, {
+        if (sendReasoningEffort && tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
+        const res = await fetch(chatUrl, {
           method: "POST",
           headers: {
-            "Authorization": `Bearer ${GROQ_API_KEY}`,
+            "Authorization": `Bearer ${apiKey}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify(reqBody),
