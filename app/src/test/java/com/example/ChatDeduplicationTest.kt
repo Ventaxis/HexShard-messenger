@@ -20,6 +20,8 @@ class FakeChatDao : ChatDao {
     override suspend fun getAllAiChats(accountId: String): List<ChatEntity> = emptyList()
     override suspend fun getAllChatsListForAccount(accountId: String): List<ChatEntity> = emptyList()
     override suspend fun getLatestUnreadChat(accountId: String): ChatEntity? = null
+    override suspend fun getLatestUnmutedUnreadChat(accountId: String): ChatEntity? = null
+    override suspend fun countUnreadChats(accountId: String): Int = 0
     override suspend fun getChatById(id: Int, accountId: String): ChatEntity? = null
     override suspend fun getChatByConversationId(conversationId: String, accountId: String): ChatEntity? = null
     override suspend fun getChatByRecipientId(recipientId: String, accountId: String): ChatEntity? = null
@@ -35,6 +37,11 @@ class FakeChatDao : ChatDao {
     override suspend fun updateMessagesConversationId(oldConversationId: String, newConversationId: String, accountId: String) {}
     override suspend fun insertMessages(messages: List<MessageEntity>) {}
     override suspend fun toggleChatPin(chatId: Int, accountId: String) {}
+    override suspend fun toggleChatMute(chatId: Int, accountId: String) {}
+    override suspend fun toggleChatArchive(chatId: Int, accountId: String) {}
+    override suspend fun setChatMuted(chatId: Int, muted: Boolean, accountId: String) {}
+    override suspend fun setChatArchived(chatId: Int, archived: Boolean, accountId: String) {}
+    override suspend fun setChatSettings(chatId: Int, muted: Boolean, archived: Boolean, accountId: String) {}
     override suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String) {}
     override suspend fun incrementUnreadCount(chatId: Int, accountId: String) {}
     override suspend fun clearUnreadCount(chatId: Int, accountId: String) {}
