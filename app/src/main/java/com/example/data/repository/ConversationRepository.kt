@@ -157,6 +157,65 @@ class ConversationRepository(
         chatDao.toggleChatPin(chatId, accountId)
     }
 
+    /** Toggles per-member "mute" for a chat; persisted through set_conversation_settings. */
+    suspend fun toggleChatMute(chatId: Int, accountId: String = getCurrentAccountId()): Boolean =
+        updateChatSetting(chatId, accountId, isMuteSetting = true)
+
+    /** Toggles per-member "archive" for a chat; persisted through set_conversation_settings. */
+    suspend fun toggleChatArchive(chatId: Int, accountId: String = getCurrentAccountId()): Boolean =
+        updateChatSetting(chatId, accountId, isMuteSetting = false)
+
+    private suspend fun updateChatSetting(chatId: Int, accountId: String, isMuteSetting: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (accountId.isBlank()) return@withContext false
+        val chat = chatDao.getChatById(chatId, accountId) ?: return@withContext false
+        val oldMuted = chat.isMuted
+        val oldArchived = chat.isArchived
+        val newMuted = if (isMuteSetting) !oldMuted else oldMuted
+        val newArchived = if (isMuteSetting) oldArchived else !oldArchived
+        chatDao.setChatSettings(chatId, newMuted, newArchived, accountId)
+
+        val ctx = context ?: return@withContext true
+        val convId = chat.conversationId.ifBlank {
+            when {
+                chat.isSavedMessages -> "self_$accountId"
+                chat.isAiAssistant -> "ai_$accountId"
+                else -> computeConversationId(accountId, chat.recipientId)
+            }
+        }
+        val token = SecurePrefsManager.getSupabaseAccessToken(ctx).takeIf { it.isNotBlank() }
+        val anonKey = SupabaseConfig.getAnonKey(ctx).takeIf { it.isNotBlank() }
+        if (convId.isBlank() || token == null || anonKey == null) {
+            // No session yet: there is no server row that could diverge.
+            return@withContext true
+        }
+        val payload = JSONObject().apply {
+            put("p_conversation_id", convId)
+            put("p_is_pinned", JSONObject.NULL)
+            put("p_is_muted", if (isMuteSetting) newMuted else JSONObject.NULL)
+            put("p_is_archived", if (isMuteSetting) JSONObject.NULL else newArchived)
+        }
+        var rpcOk = false
+        try {
+            val req = Request.Builder()
+                .url("${SupabaseConfig.getBaseUrl()}/rest/v1/rpc/set_conversation_settings")
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $token")
+                .header("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                rpcOk = resp.isSuccessful
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "set_conversation_settings failed: ${e.message}")
+        }
+        if (!rpcOk) {
+            // Server rejected / network failed: roll the optimistic flag back.
+            chatDao.setChatSettings(chatId, oldMuted, oldArchived, accountId)
+        }
+        rpcOk
+    }
+
     suspend fun deleteChat(chatId: Int, accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {
         val chat = chatDao.getChatById(chatId, accountId)
         if (chat != null && chat.isSavedMessages) {
@@ -497,6 +556,10 @@ class ConversationRepository(
                     val convType = obj.optString("type", "DIRECT").uppercase()
                     val title = obj.optString("title", "")
                     val isPinned = obj.optBoolean("is_pinned", false)
+                    val existingForFlags = chatDao.getChatByConversationId(convId, userId)
+                    // Older RPC payloads may omit these; keep the local value then.
+                    val isMuted = if (obj.has("is_muted")) obj.optBoolean("is_muted", false) else existingForFlags?.isMuted ?: false
+                    val isArchived = if (obj.has("is_archived")) obj.optBoolean("is_archived", false) else existingForFlags?.isArchived ?: false
                     val membersArr = obj.optJSONArray("members")
                     val lastMsgObj = obj.optJSONObject("last_message")
 
@@ -575,6 +638,8 @@ class ConversationRepository(
                                 name = if (resolvedName.isNotBlank() && resolvedName != "User") resolvedName else existing.name,
                                 ava = if (resolvedAva.isNotBlank()) resolvedAva else existing.ava,
                                 isPinned = isPinned,
+                                isMuted = isMuted,
+                                isArchived = isArchived,
                                 conversationType = convType,
                                 preview = if (previewText.isNotBlank()) previewText else existing.preview,
                                 time = if (timeStr.isNotBlank()) timeStr else existing.time
@@ -590,6 +655,8 @@ class ConversationRepository(
                                 timestamp = System.currentTimeMillis(),
                                 isGroup = convType == "GROUP",
                                 isPinned = isPinned,
+                                isMuted = isMuted,
+                                isArchived = isArchived,
                                 unreadCount = 0,
                                 recipientId = resolvedRecipientId,
                                 conversationId = convId,

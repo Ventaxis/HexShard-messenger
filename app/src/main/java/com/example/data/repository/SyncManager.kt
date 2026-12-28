@@ -446,6 +446,13 @@ class SyncManager(
                     accountId = currentUserId
                 )
             }
+            // Reactions aggregate changed on the server (someone reacted/unreacted,
+            // possibly on another device): mirror it into the local row before the
+            // "nothing else to do" early return below. Null = field absent in this
+            // payload (older row shape) — never wipe local reactions then.
+            if (record.reactions != null && record.reactions != existingMsg.reactions) {
+                chatDao.updateMessageReactions(existingMsg.id, record.reactions, currentUserId)
+            }
             if (record.editedAt == null &&
                 !com.example.crypto.CryptoTrustPolicy.canHeal(existingMsg.status, newContentIsGood = true)
             ) {
@@ -486,6 +493,8 @@ class SyncManager(
         val idempotencyKey: String,
         val personaId: String?,
         val editedAt: String?,
+        /** Aggregated reactions JSON (`emoji -> [uids]`) or null when the field is absent. */
+        val reactions: String?,
         val serverStatus: String,
         val isSelfMessage: Boolean,
         val isOutboundFromAnotherDevice: Boolean,
@@ -545,6 +554,16 @@ class SyncManager(
         val idempotencyKey = (obj.optStringOrNull("client_message_id") ?: obj.optStringOrNull("idempotency_key") ?: docId).ifBlank { docId }
         val personaId = obj.optStringOrNull("persona_id")
         val editedAt = obj.optStringOrNull("edited_at")
+        val reactions = when {
+            !obj.has("reactions") || obj.isNull("reactions") -> null
+            else -> obj.opt("reactions")?.let { value ->
+                when (value) {
+                    is JSONObject, is JSONArray -> value.toString()
+                    is String -> value.takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }
+        }
         val serverStatus = obj.optStringOrNull("status") ?: "sent"
 
         val isSelfMessage = SyncPolicy.isSavedMessages(obj, currentUserId)
@@ -577,6 +596,7 @@ class SyncManager(
             idempotencyKey = idempotencyKey,
             personaId = personaId,
             editedAt = editedAt,
+            reactions = reactions,
             serverStatus = serverStatus,
             isSelfMessage = isSelfMessage,
             isOutboundFromAnotherDevice = isOutboundFromAnotherDevice,
@@ -791,6 +811,9 @@ class SyncManager(
             ?: (if (record.idempotencyKey.isNotBlank()) chatDao.getMessageByIdempotencyKey(record.idempotencyKey, currentUserId) else null)
 
         if (existing != null) {
+            if (record.reactions != null && record.reactions != existing.reactions) {
+                chatDao.updateMessageReactions(existing.id, record.reactions, currentUserId)
+            }
             // Healing: a row persisted as a decryption failure is overwritten when a
             // later pass decrypts it successfully (keys restored, rotation accepted).
             // A failed pass must never replace readable content with a stub.
@@ -826,6 +849,7 @@ class SyncManager(
             audioUrl = content.resolvedAudioUrl,
             duration = content.resolvedDuration,
             status = messageStatus,
+            reactions = record.reactions ?: "",
             idempotencyKey = record.idempotencyKey,
             conversationId = record.conversationId,
             serverMessageId = record.docId,

@@ -29,6 +29,8 @@ data class ChatEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isGroup: Boolean = false,
     val isPinned: Boolean = false,
+    val isMuted: Boolean = false,
+    val isArchived: Boolean = false,
     val unreadCount: Int = 0,
     val recipientId: String = "", // Recipient's UID or phone
     val conversationId: String = "", // Server-side deterministic conversation ID
@@ -183,6 +185,13 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE accountId = :accountId AND unreadCount > 0 ORDER BY timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestUnreadChat(accountId: String): ChatEntity?
 
+    /** Newest unread chat the user has not muted — drives push title + mute suppression. */
+    @Query("SELECT * FROM chats WHERE accountId = :accountId AND unreadCount > 0 AND isMuted = 0 ORDER BY timestamp DESC, id DESC LIMIT 1")
+    suspend fun getLatestUnmutedUnreadChat(accountId: String): ChatEntity?
+
+    @Query("SELECT COUNT(*) FROM chats WHERE accountId = :accountId AND unreadCount > 0")
+    suspend fun countUnreadChats(accountId: String): Int
+
     @Query("SELECT * FROM chats WHERE id = :id AND accountId = :accountId LIMIT 1")
     suspend fun getChatById(id: Int, accountId: String): ChatEntity?
 
@@ -235,6 +244,21 @@ interface ChatDao {
 
     @Query("UPDATE chats SET isPinned = NOT isPinned WHERE id = :chatId AND accountId = :accountId")
     suspend fun toggleChatPin(chatId: Int, accountId: String)
+
+    @Query("UPDATE chats SET isMuted = NOT isMuted WHERE id = :chatId AND accountId = :accountId")
+    suspend fun toggleChatMute(chatId: Int, accountId: String)
+
+    @Query("UPDATE chats SET isArchived = NOT isArchived WHERE id = :chatId AND accountId = :accountId")
+    suspend fun toggleChatArchive(chatId: Int, accountId: String)
+
+    @Query("UPDATE chats SET isMuted = :muted WHERE id = :chatId AND accountId = :accountId")
+    suspend fun setChatMuted(chatId: Int, muted: Boolean, accountId: String)
+
+    @Query("UPDATE chats SET isArchived = :archived WHERE id = :chatId AND accountId = :accountId")
+    suspend fun setChatArchived(chatId: Int, archived: Boolean, accountId: String)
+
+    @Query("UPDATE chats SET isMuted = :muted, isArchived = :archived WHERE id = :chatId AND accountId = :accountId")
+    suspend fun setChatSettings(chatId: Int, muted: Boolean, archived: Boolean, accountId: String)
 
     @Query("UPDATE chats SET preview = :preview, time = :time, timestamp = :timestamp WHERE id = :chatId AND accountId = :accountId")
     suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String)
@@ -438,7 +462,7 @@ interface ChatDao {
     suspend fun backfillLegacyOutboxAccountId(targetAccountId: String): Int
 }
 
-@Database(entities = [ChatEntity::class, MessageEntity::class, OutboxEntity::class], version = 16, exportSchema = false)
+@Database(entities = [ChatEntity::class, MessageEntity::class, OutboxEntity::class], version = 17, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
 
@@ -581,6 +605,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE chats ADD COLUMN isMuted INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE chats ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val factory = SQLCipherUtils.createSupportFactory(context)
@@ -601,7 +632,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
-                    MIGRATION_15_16
+                    MIGRATION_15_16,
+                    MIGRATION_16_17
                 )
                 .build()
                 INSTANCE = instance

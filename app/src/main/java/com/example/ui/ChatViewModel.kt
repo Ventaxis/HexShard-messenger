@@ -864,6 +864,30 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun toggleChatMute(chatId: Int) {
+        viewModelScope.launch {
+            if (!repository.toggleChatMute(chatId)) {
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось изменить звук чата"
+                    else "Could not change chat mute"
+                )
+            }
+        }
+    }
+
+    fun toggleChatArchive(chatId: Int) {
+        viewModelScope.launch {
+            if (!repository.toggleChatArchive(chatId)) {
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось изменить архив чата"
+                    else "Could not change chat archive"
+                )
+            }
+        }
+    }
+
     fun deleteChat(chatId: Int) {
         viewModelScope.launch {
             val chat = repository.getChatById(chatId)
@@ -1397,6 +1421,26 @@ class ChatViewModel @Inject constructor(
                 repository.editMessage(messageId, newText)
             } catch (e: Exception) {
                 timber.log.Timber.e(e, "Failed to edit message $messageId")
+            }
+        }
+    }
+
+    /** Toggles the caller's reaction on a message; the aggregate updates via the RPC response. */
+    fun toggleReaction(messageId: Int, emoji: String) {
+        viewModelScope.launch {
+            try {
+                val ok = repository.toggleMessageReaction(messageId, emoji)
+                if (!ok) {
+                    emitToast(
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                            "Не удалось поставить реакцию"
+                        else "Could not react to the message"
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to toggle reaction on message $messageId")
             }
         }
     }

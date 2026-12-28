@@ -101,6 +101,11 @@ interface AppStringsExtras {
     val reportDetailsLabel: String
     val reportDetailsPlaceholder: String
     val reportSubmitAction: String
+    val unmuteNotifications: String
+    val unarchive: String
+    val archivedChats: String
+    val showArchive: String
+    val hideArchive: String
 }
 
 data class AppStringsExtrasData(
@@ -183,7 +188,12 @@ data class AppStringsExtrasData(
     override val reportReasonOther: String,
     override val reportDetailsLabel: String,
     override val reportDetailsPlaceholder: String,
-    override val reportSubmitAction: String
+    override val reportSubmitAction: String,
+    override val unmuteNotifications: String,
+    override val unarchive: String,
+    override val archivedChats: String,
+    override val showArchive: String,
+    override val hideArchive: String
 ) : AppStringsExtras
 
 data class AppStrings(
@@ -757,7 +767,12 @@ val EnglishStrings = AppStrings(
         reportReasonOther = "Other",
         reportDetailsLabel = "Details (optional)",
         reportDetailsPlaceholder = "Describe the issue...",
-        reportSubmitAction = "Send"
+        reportSubmitAction = "Send",
+        unmuteNotifications = "Unmute Notifications",
+        unarchive = "Unarchive",
+        archivedChats = "Archived",
+        showArchive = "Show archive",
+        hideArchive = "Hide archive"
     )
 )
 
@@ -1084,7 +1099,12 @@ val RussianStrings = AppStrings(
         reportReasonOther = "Другое",
         reportDetailsLabel = "Подробности (необязательно)",
         reportDetailsPlaceholder = "Опишите проблему...",
-        reportSubmitAction = "Отправить"
+        reportSubmitAction = "Отправить",
+        unmuteNotifications = "Включить уведомления",
+        unarchive = "Из архива",
+        archivedChats = "Архив",
+        showArchive = "Показать архив",
+        hideArchive = "Скрыть архив"
     )
 )
 

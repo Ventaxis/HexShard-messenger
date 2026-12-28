@@ -37,6 +37,7 @@ only ever sees ciphertext and minimal metadata.
 | 📡 | **Realtime sync** | Supabase WebSockets with paginated catch-up, per-page cursor checkpointing and token-refresh queueing |
 | 📞 | **1:1 P2P calls** | Audio-only WebRTC calls over private Supabase Realtime topics, with microphone foreground service, CallStyle notification, full-screen incoming intent and notification actions; STUN only (no TURN), no video yet |
 | 🚫 | **Block & report** | Server-enforced blocking (`blocked_users` + RLS + RPC + trigger guards: DIRECT chats, GROUP deny-send, messages and push), in-app reporting from the chat list, chat header, message long-press and peer profile (reason + up to 500 characters of details; a specific message can be reported from a DIRECT chat), a "Blocked" list in Settings, and an admin moderation edge function with an append-only audit log |
+| 💬 | **Reactions, mute & archive** | One-tap emoji reactions under message bubbles (one reaction per user per message via `add_message_reaction` / `remove_message_reaction` RPCs, mirrored to all members in real time, 20 distinct reactions per message cap) and per-member chat controls: mute (suppresses message push alerts) and archive (collapsible archive section in the chat list), persisted through `set_conversation_settings` |
 | 🔐 | **App lock & privacy shield** | Optional PIN (PBKDF2-HmacSHA256) + platform biometrics on launch/background, and a toggle for FLAG_SECURE screenshot/recents protection |
 | 🔑 | **Password recovery** | Forgot-password flow via single-use Telegram recovery ticket to a new password, revoking sessions; requires a linked Telegram account |
 | 📎 | **Encrypted media** | Images, video, voice notes and files encrypted end-to-end (streaming AES-GCM, strict MIME allow-list); avatars and profile backgrounds are public by design |
@@ -62,8 +63,8 @@ single-use atomic challenges · independent security audits with no CRITICAL/HIG
 
 ## Testing
 
-- `app/src/test` — 27 JUnit/Robolectric suites (crypto safety, vault preservation, safety number, sync cursors, MIME/legacy attachment policy, AI pipeline, call signaling, virtual number identity, deletion, moderation repository)
-- `supabase/functions/_tests` — 111 Deno tests for the edge functions (persona validation, webhook auth, recovery tickets, password reset, surface push payload, username update, account deletion, developer mode, rate limits, moderation admin)
+- `app/src/test` — 29 JUnit/Robolectric suites (crypto safety, vault preservation, safety number, sync cursors, MIME/legacy attachment policy, AI pipeline, call signaling, virtual number identity, deletion, moderation repository, message reactions)
+- `supabase/functions/_tests` — 125 Deno tests for the edge functions (persona validation, webhook auth, recovery tickets, password reset, surface push payload, username update, account deletion, developer mode, rate limits, moderation admin, AI model capabilities)
 - Both suites run in CI on pushes/PRs to `main-fixed` and before every release
 
 ## License

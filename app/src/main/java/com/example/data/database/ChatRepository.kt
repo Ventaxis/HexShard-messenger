@@ -100,6 +100,15 @@ open class ChatRepository(
     open suspend fun toggleChatPin(chatId: Int) =
         conversationRepository.toggleChatPin(chatId)
 
+    open suspend fun toggleChatMute(chatId: Int): Boolean =
+        conversationRepository.toggleChatMute(chatId)
+
+    open suspend fun toggleChatArchive(chatId: Int): Boolean =
+        conversationRepository.toggleChatArchive(chatId)
+
+    open suspend fun toggleMessageReaction(messageId: Int, reaction: String): Boolean =
+        messageRepository.toggleMessageReaction(messageId, reaction)
+
     open suspend fun deleteChat(chatId: Int) =
         conversationRepository.deleteChat(chatId)
 
@@ -145,6 +154,23 @@ open class ChatRepository(
         val accountId = getCurrentUserId()
         if (accountId.isBlank()) return@withContext null
         chatDao.getLatestUnreadChat(accountId)?.name?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Newest unread chat whose notifications are enabled (isMuted = 0). Used by
+     * the FCM handler: a muted-only unread state suppresses the message alert.
+     */
+    open suspend fun getLatestUnmutedUnreadChatForPush(): ChatEntity? = withContext(Dispatchers.IO) {
+        val accountId = getCurrentUserId()
+        if (accountId.isBlank()) return@withContext null
+        chatDao.getLatestUnmutedUnreadChat(accountId)
+    }
+
+    /** True when the account has at least one unread chat (muted or not). */
+    open suspend fun hasAnyUnreadChat(): Boolean = withContext(Dispatchers.IO) {
+        val accountId = getCurrentUserId()
+        if (accountId.isBlank()) return@withContext false
+        chatDao.countUnreadChats(accountId) > 0
     }
 
     open suspend fun editMessage(messageId: Int, newText: String) =

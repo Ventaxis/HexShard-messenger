@@ -279,8 +279,25 @@ class HexShardMessagingService : FirebaseMessagingService() {
                     Timber.w(e, "Unread chat lookup for push title failed")
                     null
                 }
+                val unmutedChat = try {
+                    withTimeoutOrNull(1500L) { repo?.getLatestUnmutedUnreadChatForPush() }
+                } catch (e: Exception) {
+                    Timber.w(e, "Unmuted unread chat lookup for push failed")
+                    null
+                }
+                val anyUnread = try {
+                    withTimeoutOrNull(1500L) { repo?.hasAnyUnreadChat() } ?: false
+                } catch (e: Exception) {
+                    Timber.w(e, "Unread count lookup for push failed")
+                    false
+                }
                 val chatName = foundName?.takeIf { it.isNotBlank() }
                 val isRu = LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN
+                // Muted chat: suppress the message alert when every unread chat is muted
+                // (calls are never suppressed — same as WhatsApp/Telegram).
+                if (kind != "call" && unmutedChat == null && anyUnread) {
+                    return@launch
+                }
                 if (kind == "call") {
                     // If signaling already delivered the offer, the calls layer shows
                     // the real CallStyle notification — do not stack a second alert.
@@ -291,10 +308,10 @@ class HexShardMessagingService : FirebaseMessagingService() {
                             chatName ?: "HexShard"
                         )
                     }
-                } else if (chatName != null) {
+                } else if (unmutedChat != null) {
                     PushManager.showLocalNotification(
                         context, PushManager.CHANNEL_MESSAGE,
-                        chatName,
+                        unmutedChat.name.takeIf { it.isNotBlank() } ?: "HexShard",
                         if (isRu) "Новое сообщение" else "New message"
                     )
                 } else {

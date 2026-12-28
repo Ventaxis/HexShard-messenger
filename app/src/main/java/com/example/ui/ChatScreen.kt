@@ -240,6 +240,8 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                         onToggleTheme = { viewModel.toggleTheme() },
                         onNavigateToSettings = onNavigateToSettings,
                         onTogglePin = { viewModel.toggleChatPin(it) },
+                        onToggleMute = { viewModel.toggleChatMute(it) },
+                        onToggleArchive = { viewModel.toggleChatArchive(it) },
                         onDeleteChat = { viewModel.deleteChat(it) },
                         onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) },
                         blockedPeerIds = blockedPeerIds,
@@ -287,6 +289,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                         onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
                                         onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
+                                        onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
                                         allChats = chats,
                                         onOpenProfile = { viewModel.openPeerProfile(activeChat) },
                                         isPeerBlocked = peerBlocked == true,
@@ -350,6 +353,8 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                             onToggleTheme = { viewModel.toggleTheme() },
                             onNavigateToSettings = onNavigateToSettings,
                             onTogglePin = { viewModel.toggleChatPin(it) },
+                            onToggleMute = { viewModel.toggleChatMute(it) },
+                            onToggleArchive = { viewModel.toggleChatArchive(it) },
                             onDeleteChat = { viewModel.deleteChat(it) },
                         onDeleteConversation = { id, mode -> viewModel.deleteConversation(id, mode, context) },
                             blockedPeerIds = blockedPeerIds,
@@ -400,6 +405,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                 onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
                                 onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
+                                onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
                                 allChats = chats,
                                 onChangeWallpaper = { wallpaperRefresh++ },
                                         onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
@@ -466,6 +472,8 @@ fun SidebarPanel(
     onToggleTheme: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     onTogglePin: (Int) -> Unit = {},
+    onToggleMute: (Int) -> Unit = {},
+    onToggleArchive: (Int) -> Unit = {},
     onDeleteChat: (Int) -> Unit = {},
     onDeleteConversation: (Int, String) -> Unit = {_, _ ->},
     blockedPeerIds: Set<String> = emptySet(),
@@ -481,7 +489,9 @@ fun SidebarPanel(
 
     val strings = LocalStrings.current
     val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
-    val sortedChats = remember(chats) { chats.sortedByDescending { it.isPinned } }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    val sortedChats = remember(chats) { chats.filter { !it.isArchived }.sortedByDescending { it.isPinned } }
+    val archivedChats = remember(chats) { chats.filter { it.isArchived }.sortedByDescending { it.timestamp } }
 
     Column(
         modifier = modifier
@@ -742,6 +752,8 @@ fun SidebarPanel(
                             isDark = isDark,
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
+                            onMute = { onToggleMute(chat.id) },
+                            onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
                             peerAvatarUrl = peerAvatars[chat.recipientId],
@@ -808,6 +820,66 @@ fun SidebarPanel(
                         }
                     }
                 } else {
+                    if (archivedChats.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showArchived = !showArchived }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("archive_toggle_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Archive,
+                                    contentDescription = strings.archivedChats,
+                                    tint = txtSec,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "${strings.archivedChats} (${archivedChats.size})",
+                                    color = txtMain,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (showArchived) strings.hideArchive else strings.showArchive,
+                                    color = txtSec,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                    if (showArchived && archivedChats.isNotEmpty()) {
+                        items(archivedChats, key = { "archived_${it.id}" }) { chat ->
+                            ChatListItem(
+                                chat = chat,
+                                isSelected = chat.id == selectedId,
+                                isTyping = typingChatId == chat.id,
+                                isDark = isDark,
+                                onClick = { onChatSelected(chat.id) },
+                                onPin = { onTogglePin(chat.id) },
+                                onMute = { onToggleMute(chat.id) },
+                                onArchive = { onToggleArchive(chat.id) },
+                                onDelete = { onDeleteChat(chat.id) },
+                                onDeleteConversation = onDeleteConversation,
+                                peerAvatarUrl = peerAvatars[chat.recipientId],
+                                isPeerBlocked = chat.moderationPeerIdOrNull()
+                                    ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
+                                moderationBusy = moderationBusy,
+                                onMenuOpened = { onChatMenuOpened(chat) },
+                                onToggleBlock = { onToggleBlockChat(chat) },
+                                onReport = { reason, details -> onReportChat(chat, reason, details) }
+                            )
+                        }
+                        if (sortedChats.isNotEmpty()) {
+                            item {
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                        }
+                    }
                     items(sortedChats, key = { it.id }) { chat ->
                         val isSelected = chat.id == selectedId
                         val isTyping = typingChatId == chat.id
@@ -819,6 +891,8 @@ fun SidebarPanel(
                             isDark = isDark,
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
+                            onMute = { onToggleMute(chat.id) },
+                            onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
                             peerAvatarUrl = peerAvatars[chat.recipientId],
@@ -848,6 +922,8 @@ fun ChatListItem(
     onPin: () -> Unit,
     onDelete: () -> Unit = {},
     onDeleteConversation: (Int, String) -> Unit = { _, _ -> },
+    onMute: () -> Unit = {},
+    onArchive: () -> Unit = {},
     peerAvatarUrl: String? = null,
     isPeerBlocked: Boolean = false,
     moderationBusy: Boolean = false,
@@ -986,6 +1062,10 @@ fun ChatListItem(
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.Default.PushPin, contentDescription = strings.pinnedLabel, tint = txtSec, modifier = Modifier.size(12.dp).graphicsLayer(rotationZ = 45f))
                         }
+                        if (chat.isMuted) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Default.NotificationsOff, contentDescription = strings.muteNotifications, tint = txtSec, modifier = Modifier.size(12.dp))
+                        }
                     }
                     Text(
                         text = chat.time,
@@ -1060,6 +1140,34 @@ fun ChatListItem(
                     onPin()
                 },
                 leadingIcon = { Icon(Icons.Default.PushPin, null) }
+            )
+            DropdownMenuItem(
+                text = { Text(if (chat.isMuted) strings.unmuteNotifications else strings.muteNotifications) },
+                onClick = {
+                    expanded = false
+                    onMute()
+                },
+                leadingIcon = {
+                    Icon(
+                        if (chat.isMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        contentDescription = null
+                    )
+                },
+                modifier = Modifier.testTag("chat_list_menu_mute")
+            )
+            DropdownMenuItem(
+                text = { Text(if (chat.isArchived) strings.unarchive else strings.archive) },
+                onClick = {
+                    expanded = false
+                    onArchive()
+                },
+                leadingIcon = {
+                    Icon(
+                        if (chat.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                        contentDescription = null
+                    )
+                },
+                modifier = Modifier.testTag("chat_list_menu_archive")
             )
             if (canModerate) {
                 DropdownMenuItem(
@@ -1365,6 +1473,7 @@ fun ChatArea(
     onEditMessage: (Int, String) -> Unit = { _, _ -> },
     onDeleteMessage: (Int) -> Unit = {},
     onForwardMessage: (Int, MessageEntity) -> Unit = { _, _ -> },
+    onReaction: (Int, String) -> Unit = { _, _ -> },
     allChats: List<ChatEntity> = emptyList(),
     onOpenProfile: () -> Unit = {},
     isPeerBlocked: Boolean = false,
@@ -2078,6 +2187,7 @@ fun ChatArea(
                             onEdit = { editingMessage = it },
                             onDelete = { messageToDelete = it },
                             onForward = { messageToForward = it },
+                            onReaction = { msg, emoji -> onReaction(msg.id, emoji) },
                             canReport = canModerateChat,
                             onReport = { reported ->
                                 // Server messages.id is opaque TEXT: synced rows carry it in
@@ -2454,6 +2564,7 @@ fun MessageBubble(
     onReply: (MessageEntity) -> Unit = {},
     onCopy: (MessageEntity) -> Unit = {},
     onForward: (MessageEntity) -> Unit = {},
+    onReaction: (MessageEntity, String) -> Unit = { _, _ -> },
     onEdit: (MessageEntity) -> Unit = {},
     onDelete: (MessageEntity) -> Unit = {},
     canReport: Boolean = false,
@@ -2464,6 +2575,10 @@ fun MessageBubble(
     val strings = LocalStrings.current
     val context = LocalContext.current
     val undecryptable = isUndecryptableMessage(message)
+    val myUid = remember(context) { com.example.data.SecurePrefsManager.getUserId(context) }
+    val reactionChips = remember(message.reactions, myUid) {
+        com.example.util.MessageReactions.parse(message.reactions, myUid)
+    }
 
     val bubbleColor = if (message.isMe) {
         if (isDark) DarkBubbleMe else LightBubbleMe
@@ -2694,6 +2809,32 @@ fun MessageBubble(
                     onDismissRequest = { expanded = false },
                     modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
                 ) {
+                    // Quick reactions: one tap places/replaces/removes the caller's reaction.
+                    if (!undecryptable) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            com.example.util.MessageReactions.QUICK_EMOJIS.forEach { emoji ->
+                                val mineEmoji = reactionChips.any { it.emoji == emoji && it.mine }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(if (mineEmoji) HexShardTealContainer else Color.Transparent)
+                                        .clickable {
+                                            expanded = false
+                                            onReaction(message, emoji)
+                                        }
+                                        .testTag("message_quick_reaction_$emoji"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 18.sp)
+                                }
+                            }
+                        }
+                    }
                     // Reply/copy/forward/edit on an undecryptable marker would copy or
                     // re-encrypt the placeholder text; only deletion makes sense there.
                     if (!undecryptable) {
@@ -2760,6 +2901,39 @@ fun MessageBubble(
                             leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
                             modifier = Modifier.testTag("message_report_action")
                         )
+                    }
+                }
+            }
+            if (reactionChips.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    reactionChips.take(4).forEach { chip ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (chip.mine) HexShardTealContainer
+                                    else if (isDark) HexDarkSurface else LightBgSurface
+                                )
+                                .clickable { onReaction(message, chip.emoji) }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("reaction_chip_${message.id}_${chip.emoji}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(chip.emoji, fontSize = 12.sp)
+                            if (chip.count > 1) {
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = chip.count.toString(),
+                                    color = if (chip.mine) HexShardOnTealContainer else (if (isDark) DarkTxtMain else LightTxtMain),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }

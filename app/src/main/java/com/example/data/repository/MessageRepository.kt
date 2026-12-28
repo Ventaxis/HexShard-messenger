@@ -296,6 +296,52 @@ class MessageRepository(
     }
 
     /**
+     * Toggles the caller's reaction on a server-backed message.
+     *
+     * One reaction per user per message: the same emoji removes it, a different
+     * one replaces it. The RPC returns the fresh aggregate JSON (`emoji -> [uids]`)
+     * which is mirrored into the local row immediately, so the bubble updates
+     * without waiting for the realtime round-trip.
+     */
+    suspend fun toggleMessageReaction(messageId: Int, reaction: String, accountId: String = getCurrentAccountId()): Boolean = withContext(Dispatchers.IO) {
+        if (accountId.isBlank()) return@withContext false
+        val msg = chatDao.getMessageById(messageId, accountId) ?: return@withContext false
+        val serverId = msg.serverMessageId.ifBlank { msg.idempotencyKey }
+        if (serverId.isBlank()) return@withContext false
+        val ctx = context ?: return@withContext false
+        val token = SecurePrefsManager.getSupabaseAccessToken(ctx).takeIf { it.isNotBlank() } ?: return@withContext false
+        val anonKey = SupabaseConfig.getAnonKey(ctx).takeIf { it.isNotBlank() } ?: return@withContext false
+
+        val mine = com.example.util.MessageReactions.hasMine(msg.reactions, accountId, reaction)
+        val rpcName = if (mine) "remove_message_reaction" else "add_message_reaction"
+        val payload = JSONObject().apply {
+            put("p_message_id", serverId)
+            if (!mine) put("p_reaction", reaction)
+        }
+        try {
+            val req = SupabaseHttp.jsonRequest(
+                "${SupabaseConfig.getBaseUrl()}/rest/v1/rpc/$rpcName",
+                token,
+                anonKey,
+                "POST",
+                payload.toString()
+            ).build()
+            val resp = SupabaseHttp.client.newCall(req).execute()
+            val body = resp.body?.string().orEmpty()
+            val ok = resp.isSuccessful
+            resp.close()
+            if (!ok) return@withContext false
+            val json = try { JSONObject(body) } catch (_: Exception) { null } ?: return@withContext false
+            val reactions = json.opt("reactions")?.toString() ?: "{}"
+            chatDao.updateMessageReactions(messageId, reactions, accountId)
+            true
+        } catch (e: Exception) {
+            Timber.w(e, "toggleMessageReaction failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
      * Persists AI conversation history atomically to Supabase.
      */
     suspend fun sendAiTranscript(
