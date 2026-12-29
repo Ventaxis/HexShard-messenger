@@ -45,6 +45,7 @@ class FakeChatDao : ChatDao {
     override suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String) {}
     override suspend fun incrementUnreadCount(chatId: Int, accountId: String) {}
     override suspend fun clearUnreadCount(chatId: Int, accountId: String) {}
+    override suspend fun markChatUnread(chatId: Int, accountId: String) {}
     override suspend fun updateChatRecipientId(chatId: Int, recipientId: String, accountId: String) {}
     override fun getMessagesForChatForAccount(chatId: Int, accountId: String): Flow<List<MessageEntity>> = flowOf(emptyList())
     override suspend fun getLatestMessagesForChat(chatId: Int, accountId: String, limit: Int): List<MessageEntity> = emptyList()
@@ -61,6 +62,16 @@ class FakeChatDao : ChatDao {
     override suspend fun updateMessageStatusByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
     override suspend fun updateMessageStatusMonotonicByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
     override suspend fun updateMessageReactions(messageId: Int, reactions: String, accountId: String) {}
+    override suspend fun hideMessageForMe(messageId: Int, accountId: String) {}
+    override suspend fun updateMessageEditedAt(messageId: Int, editedAt: Long, accountId: String) {}
+    override suspend fun updateMessageEnvelopeMeta(
+        messageId: Int,
+        replyToId: String,
+        replyToSender: String,
+        replyToText: String,
+        forwardedFrom: String,
+        accountId: String
+    ) {}
     override suspend fun markAllAsRead(chatId: Int, accountId: String) {}
     override suspend fun getMessageById(id: Int, accountId: String): MessageEntity? = null
     override suspend fun editMessage(id: Int, text: String, timestamp: Long, accountId: String) {}
@@ -89,6 +100,8 @@ class FakeChatDao : ChatDao {
     override suspend fun backfillLegacyMessagesAccountId(targetAccountId: String): Int = 0
     override suspend fun backfillLegacyOutboxAccountId(targetAccountId: String): Int = 0
     override suspend fun resetStaleOnlineStatuses() {}
+    override suspend fun resetStaleOnlineStatusesForAccount(accountId: String) {}
+    override suspend fun updateChatStatus(chatId: Int, status: String, accountId: String) {}
     override suspend fun searchMessages(query: String, accountId: String): List<MessageEntity> = emptyList()
     override suspend fun searchChats(query: String, accountId: String): List<ChatEntity> = emptyList()
     override suspend fun getMessagesForChatForAccountList(chatId: Int, accountId: String): List<MessageEntity> = emptyList()

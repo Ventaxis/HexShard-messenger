@@ -240,6 +240,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                         onToggleTheme = { viewModel.toggleTheme() },
                         onNavigateToSettings = onNavigateToSettings,
                         onTogglePin = { viewModel.toggleChatPin(it) },
+                        onMarkChatUnread = { viewModel.markChatUnread(it) },
                         onToggleMute = { viewModel.toggleChatMute(it) },
                         onToggleArchive = { viewModel.toggleChatArchive(it) },
                         onDeleteChat = { viewModel.deleteChat(it) },
@@ -275,6 +276,8 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         showBackButton = false,
                                         onBackClicked = { viewModel.deselectChat() },
                                         onMessageSent = { viewModel.sendMessage(it) },
+                                        onReplyMessageSent = { text, reply -> viewModel.sendMessage(text, replyTo = reply) },
+                                        onTyping = { viewModel.notifyTyping(activeChat.id) },
                                         onAttachmentSent = { viewModel.sendMessage("", isAttachment = true) },
                                         onSendVoiceMessage = { file, dur -> viewModel.sendVoiceMessage(file, dur) },
                                         onSendMediaMessage = { uri, type -> viewModel.sendMediaMessage(context, uri, type) },
@@ -288,8 +291,10 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onDismissAiError = { viewModel.dismissAiError() },
                                         onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                         onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
+                                        onDeleteMessageForMe = { msgId -> viewModel.deleteMessageForMe(msgId) },
                                         onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                         onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
+                                        onExportChat = { chatId, onReady -> viewModel.requestChatExport(chatId, onReady) },
                                         allChats = chats,
                                         onOpenProfile = { viewModel.openPeerProfile(activeChat) },
                                         isPeerBlocked = peerBlocked == true,
@@ -353,6 +358,7 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                             onToggleTheme = { viewModel.toggleTheme() },
                             onNavigateToSettings = onNavigateToSettings,
                             onTogglePin = { viewModel.toggleChatPin(it) },
+                            onMarkChatUnread = { viewModel.markChatUnread(it) },
                             onToggleMute = { viewModel.toggleChatMute(it) },
                             onToggleArchive = { viewModel.toggleChatArchive(it) },
                             onDeleteChat = { viewModel.deleteChat(it) },
@@ -383,6 +389,8 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 showBackButton = true,
                                 onBackClicked = { viewModel.deselectChat() },
                                 onMessageSent = { viewModel.sendMessage(it) },
+                                onReplyMessageSent = { text, reply -> viewModel.sendMessage(text, replyTo = reply) },
+                                onTyping = { viewModel.notifyTyping(activeChat.id) },
                                 onAttachmentSent = { viewModel.sendMessage("", isAttachment = true) },
                                 onSendVoiceMessage = { file, dur -> viewModel.sendVoiceMessage(file, dur) },
                                 onSendMediaMessage = { uri, type -> viewModel.sendMediaMessage(context, uri, type) },
@@ -404,8 +412,10 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onDismissAiError = { viewModel.dismissAiError() },
                                 onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                 onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
+                                onDeleteMessageForMe = { msgId -> viewModel.deleteMessageForMe(msgId) },
                                 onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                 onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
+                                onExportChat = { chatId, onReady -> viewModel.requestChatExport(chatId, onReady) },
                                 allChats = chats,
                                 onChangeWallpaper = { wallpaperRefresh++ },
                                         onAcceptPeerKeys = { viewModel.acceptPeerKeys(activeChat.id, context) },
@@ -472,6 +482,7 @@ fun SidebarPanel(
     onToggleTheme: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     onTogglePin: (Int) -> Unit = {},
+    onMarkChatUnread: (Int) -> Unit = {},
     onToggleMute: (Int) -> Unit = {},
     onToggleArchive: (Int) -> Unit = {},
     onDeleteChat: (Int) -> Unit = {},
@@ -752,6 +763,7 @@ fun SidebarPanel(
                             isDark = isDark,
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
+                            onMarkUnread = { onMarkChatUnread(chat.id) },
                             onMute = { onToggleMute(chat.id) },
                             onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
@@ -861,6 +873,7 @@ fun SidebarPanel(
                                 isDark = isDark,
                                 onClick = { onChatSelected(chat.id) },
                                 onPin = { onTogglePin(chat.id) },
+                                onMarkUnread = { onMarkChatUnread(chat.id) },
                                 onMute = { onToggleMute(chat.id) },
                                 onArchive = { onToggleArchive(chat.id) },
                                 onDelete = { onDeleteChat(chat.id) },
@@ -891,6 +904,7 @@ fun SidebarPanel(
                             isDark = isDark,
                             onClick = { onChatSelected(chat.id) },
                             onPin = { onTogglePin(chat.id) },
+                            onMarkUnread = { onMarkChatUnread(chat.id) },
                             onMute = { onToggleMute(chat.id) },
                             onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
@@ -920,6 +934,7 @@ fun ChatListItem(
     isDark: Boolean,
     onClick: () -> Unit,
     onPin: () -> Unit,
+    onMarkUnread: () -> Unit = {},
     onDelete: () -> Unit = {},
     onDeleteConversation: (Int, String) -> Unit = { _, _ -> },
     onMute: () -> Unit = {},
@@ -947,11 +962,28 @@ fun ChatListItem(
 
     val displayName = if (isSelfChat) strings.savedMessages else chat.name
     val displayAva = if (isSelfChat) strings.savedMessagesInitials else if (isAiChat) "HA" else chat.ava
-    val displayPreview = if (isSelfChat && (chat.preview == "Добро пожаловать в Избранное!" || chat.preview == "Welcome to Saved Messages!")) {
-        strings.welcomeSavedMessages
-    } else {
-        chat.preview
+    val draftCtx = androidx.compose.ui.platform.LocalContext.current
+    val draftFlow = com.example.data.ChatDrafts.drafts.collectAsStateWithLifecycle().value
+    // Cold start: the live map is empty until a chat is opened, so fall back to
+    // the persisted per-chat draft in encrypted prefs (cached per chat id).
+    val draftFallback = remember(chat.id) {
+        runCatching {
+            com.example.data.SecurePrefsManager.getPrefs(draftCtx).getString("chat_draft_${chat.id}", "")
+        }.getOrNull().orEmpty()
     }
+    val draftText = draftFlow[chat.id] ?: draftFallback
+    val hasDraft = draftText.isNotBlank()
+    val previewText = when {
+        hasDraft -> (if (strings == RussianStrings) "Черновик: " else "Draft: ") + draftText
+        isSelfChat && (chat.preview == "Добро пожаловать в Избранное!" || chat.preview == "Welcome to Saved Messages!") ->
+            strings.welcomeSavedMessages
+        else -> chat.preview
+    }
+    // A row stored before decryption (or a legacy encrypted AI reply) must not
+    // show its Base64 envelope as the preview line.
+    val displayPreview = if (previewText.isNotBlank() && !hasDraft &&
+        com.example.util.TextSanitizer.looksLikeCiphertext(previewText)
+    ) strings.corruptedPreview else previewText
 
     val itemAvatarBrush = when {
         isAiChat -> SolidColor(HexAiPurple)
@@ -1047,14 +1079,15 @@ fun ChatListItem(
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = SpotifyGreen.copy(alpha = 0.18f)
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, if (isDark) DarkBorder else LightBorder)
                             ) {
                                 Text(
                                     text = "AI",
-                                    color = SpotifyGreen,
-                                    fontSize = 10.sp,
+                                    color = txtSec,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -1068,9 +1101,10 @@ fun ChatListItem(
                         }
                     }
                     Text(
-                        text = chat.time,
+                        text = com.example.util.MessageTime.normalize(chat.time),
                         color = txtSec,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
@@ -1098,7 +1132,7 @@ fun ChatListItem(
                             text = displayPreview,
                             color = if (hasUnread) txtMain else txtSec,
                             fontSize = 13.sp,
-                            fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
+                            fontWeight = if (hasUnread || hasDraft) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -1141,6 +1175,17 @@ fun ChatListItem(
                 },
                 leadingIcon = { Icon(Icons.Default.PushPin, null) }
             )
+            if (!isSelfChat && !isAiChat && !chat.isArchived) {
+                DropdownMenuItem(
+                    text = { Text(strings.markAsUnread) },
+                    onClick = {
+                        expanded = false
+                        onMarkUnread()
+                    },
+                    leadingIcon = { Icon(Icons.Default.MarkChatUnread, null) },
+                    modifier = Modifier.testTag("chat_list_menu_mark_unread")
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (chat.isMuted) strings.unmuteNotifications else strings.muteNotifications) },
                 onClick = {
@@ -1401,7 +1446,7 @@ fun SearchMessageResultItem(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(if (isDark) DarkBgActive else LightBgActive),
             contentAlignment = Alignment.Center
@@ -1429,8 +1474,9 @@ fun SearchMessageResultItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = message.time,
+                    text = com.example.util.MessageTime.normalize(message.time),
                     fontSize = 11.sp,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = txtSec
                 )
             }
@@ -1459,6 +1505,8 @@ fun ChatArea(
     showBackButton: Boolean,
     onBackClicked: () -> Unit,
     onMessageSent: (String) -> Unit,
+    onReplyMessageSent: (String, MessageEntity) -> Unit = { text, _ -> onMessageSent(text) },
+    onTyping: () -> Unit = {},
     onAttachmentSent: () -> Unit,
     onSendVoiceMessage: (java.io.File, Int) -> Unit,
     onSendMediaMessage: (android.net.Uri, String) -> Unit = { _, _ -> },
@@ -1472,6 +1520,8 @@ fun ChatArea(
     onDismissAiError: () -> Unit = {},
     onEditMessage: (Int, String) -> Unit = { _, _ -> },
     onDeleteMessage: (Int) -> Unit = {},
+    onDeleteMessageForMe: (Int) -> Unit = {},
+    onExportChat: (Int, (String) -> Unit) -> Unit = { _, _ -> },
     onForwardMessage: (Int, MessageEntity) -> Unit = { _, _ -> },
     onReaction: (Int, String) -> Unit = { _, _ -> },
     allChats: List<ChatEntity> = emptyList(),
@@ -1526,6 +1576,23 @@ fun ChatArea(
             } else {
                 val reason = result.exceptionOrNull()?.message
                 Toast.makeText(context, reason ?: strings.wallpaperSetFailed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    // Local plain-text chat export: ViewModel builds the transcript, the user
+    // picks the destination file through the system document picker (SAF).
+    var exportContent by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val content = exportContent
+        exportContent = null
+        if (uri != null && content != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                Toast.makeText(context, strings.chatExported, Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(context, strings.chatExportFailed, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1745,7 +1812,7 @@ fun ChatArea(
                                 strokeWidth = 1.dp.toPx()
                             )
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showBackButton) {
@@ -1764,7 +1831,7 @@ fun ChatArea(
                     }
 
                     // Compact Avatar
-                    Box(modifier = Modifier.size(38.dp).clickable(enabled = !isSelfChat && !isAiChat, onClick = onOpenProfile)) {
+                    Box(modifier = Modifier.size(40.dp).clickable(enabled = !isSelfChat && !isAiChat, onClick = onOpenProfile)) {
         // Owner request: real avatar in the chat header (initials fallback).
         val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
         val headerAvatarUrl = peerAvatars[chat.recipientId]
@@ -1874,7 +1941,7 @@ fun ChatArea(
         IconButton(onClick = { isSearching = true }) {
             Icon(Icons.Default.Search, contentDescription = strings.searchMessages, tint = txtSec, modifier = Modifier.size(20.dp))
         }
-        if (canModerateChat) {
+        run {
             Box {
                 IconButton(
                     onClick = { showChatMenu = true },
@@ -1893,35 +1960,54 @@ fun ChatArea(
                     modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
                 ) {
                     DropdownMenuItem(
-                        text = { Text(if (isChatBlocked) strings.unblockAction else strings.blockAction) },
+                        text = { Text(strings.exportChat) },
                         onClick = {
                             showChatMenu = false
-                            if (isChatBlocked) {
-                                onUnblockPeer()
-                            } else {
-                                showChatBlockConfirm = true
+                            onExportChat(chat.id) { text ->
+                                exportContent = text
+                                val safeName = chat.name
+                                    .replace(Regex("[^\\p{L}\\p{N}._-]+"), "_")
+                                    .trim('_')
+                                    .take(40)
+                                    .ifBlank { "chat" }
+                                exportLauncher.launch("hexshard_$safeName.txt")
                             }
                         },
-                        enabled = !moderationBusy,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (isChatBlocked) Icons.Default.LockOpen else Icons.Default.Block,
-                                contentDescription = null
-                            )
-                        },
-                        modifier = Modifier.testTag("chat_menu_block")
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        modifier = Modifier.testTag("chat_menu_export")
                     )
-                    DropdownMenuItem(
-                        text = { Text(strings.reportAction) },
-                        onClick = {
-                            showChatMenu = false
-                            reportTargetMessageId = null
-                            showChatReportDialog = true
-                        },
-                        enabled = !moderationBusy,
-                        leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
-                        modifier = Modifier.testTag("chat_menu_report")
-                    )
+                    if (canModerateChat) {
+                        DropdownMenuItem(
+                            text = { Text(if (isChatBlocked) strings.unblockAction else strings.blockAction) },
+                            onClick = {
+                                showChatMenu = false
+                                if (isChatBlocked) {
+                                    onUnblockPeer()
+                                } else {
+                                    showChatBlockConfirm = true
+                                }
+                            },
+                            enabled = !moderationBusy,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isChatBlocked) Icons.Default.LockOpen else Icons.Default.Block,
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier.testTag("chat_menu_block")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(strings.reportAction) },
+                            onClick = {
+                                showChatMenu = false
+                                reportTargetMessageId = null
+                                showChatReportDialog = true
+                            },
+                            enabled = !moderationBusy,
+                            leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
+                            modifier = Modifier.testTag("chat_menu_report")
+                        )
+                    }
                 }
             }
         }
@@ -1948,53 +2034,41 @@ fun ChatArea(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Option 1: HexShard AI
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isHexagonActive) SpotifyGreen else if (isDark) DarkBgActive else LightBgActive,
+                    // Quiet segmented control: one recessed track, the active model
+                    // gets a soft accent-container step instead of a solid block.
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onSwitchAiModel(com.example.network.AiModelOption.HEXAGON) }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isDark) HexDarkSurfaceInput else HexLightSurface)
+                            .border(1.dp, if (isDark) DarkBorder else LightBorder, RoundedCornerShape(10.dp))
+                            .padding(2.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
-                        ) {
-                            Text(
-                                text = "HexShard AI",
-                                color = if (isHexagonActive) Color.White else txtMain,
-                                fontSize = 13.sp,
-                                fontWeight = if (isHexagonActive) FontWeight.Medium else FontWeight.Medium
-                            )
-
-                        }
-                    }
-
-                    // Option 2: Ventaxis AI
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isVentaxisActive) SpotifyGreen else if (isDark) DarkBgActive else LightBgActive,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onSwitchAiModel(com.example.network.AiModelOption.VENTAXIS) }
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
-                        ) {
-                            Text(
-                                text = "Ventaxis AI",
-                                color = if (isVentaxisActive) Color.White else txtMain,
-                                fontSize = 13.sp,
-                                fontWeight = if (isVentaxisActive) FontWeight.Medium else FontWeight.Medium
-                            )
-
+                        listOf(
+                            com.example.network.AiModelOption.HEXAGON to "HexShard AI",
+                            com.example.network.AiModelOption.VENTAXIS to "Ventaxis AI"
+                        ).forEach { (option, label) ->
+                            val active = selectedAiModel == option
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) HexShardTealContainer else Color.Transparent)
+                                    .clickable { onSwitchAiModel(option) }
+                                    .padding(vertical = 8.dp, horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) HexShardOnTealContainer else txtSec,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
 
@@ -2178,6 +2252,7 @@ fun ChatArea(
                             searchQuery = searchQuery,
                             isGroupedWithPrevious = isSameSenderAsPrev,
                             senderAva = chat.ava,
+                            peerName = chat.name,
                             wideBubbles = isAiChat,
                             animateAppearance = searchQuery.isBlank() && msg.id == newestMessageId,
                             onDownloadVoice = onDownloadVoice,
@@ -2186,8 +2261,32 @@ fun ChatArea(
                             onReply = { replyingToMessage = it },
                             onEdit = { editingMessage = it },
                             onDelete = { messageToDelete = it },
+                            onDeleteForMe = { onDeleteMessageForMe(it.id) },
                             onForward = { messageToForward = it },
                             onReaction = { msg, emoji -> onReaction(msg.id, emoji) },
+                            onReplyTap = { replied ->
+                                // Jump to the original: map the reply reference to the
+                                // LazyColumn item index (date headers + load-earlier slot
+                                // are separate items, see ChatListIndex).
+                                val targetId = replied.replyToId
+                                if (targetId.isNotBlank()) {
+                                    val groupLists = groupedMessages.values.toList()
+                                    val sizes = groupLists.map { it.size }
+                                    var jumpIndex = -1
+                                    for (g in groupLists.indices) {
+                                        val pos = groupLists[g].indexOfFirst {
+                                            it.serverMessageId == targetId || it.idempotencyKey == targetId
+                                        }
+                                        if (pos >= 0) {
+                                            jumpIndex = com.example.util.ChatListIndex.indexOf(sizes, g, pos)
+                                            break
+                                        }
+                                    }
+                                    if (jumpIndex >= 0) {
+                                        coroutineScope.launch { listState.animateScrollToItem(jumpIndex) }
+                                    }
+                                }
+                            },
                             canReport = canModerateChat,
                             onReport = { reported ->
                                 // Server messages.id is opaque TEXT: synced rows carry it in
@@ -2259,7 +2358,7 @@ fun ChatArea(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = aiError.getLocalizedMessage(strings),
-                            color = if (isDark) Color(0xFFF3B4B0) else HexDanger,
+                            color = HexDanger,
                             fontSize = 13.sp,
                             lineHeight = 16.sp
                         )
@@ -2301,13 +2400,22 @@ fun ChatArea(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = replyingToMessage?.sender.orEmpty(),
+                            text = replyingToMessage?.sender?.let { if (it == "me") strings.you else it }.orEmpty(),
                             color = SpotifyGreen,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = replyingToMessage?.text?.take(60).orEmpty(),
+                            text = replyingToMessage?.let { m ->
+                                m.text.take(60).ifBlank {
+                                    when (m.type) {
+                                        "image" -> strings.photo
+                                        "video" -> strings.video
+                                        "voice" -> strings.voiceMessage
+                                        else -> strings.attachment
+                                    }
+                                }
+                            }.orEmpty(),
                             color = txtSec,
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -2395,14 +2503,16 @@ fun ChatArea(
                     } else {
                         val replyMsg = replyingToMessage
                         if (replyMsg != null) {
-                            val quoted = "> @${replyMsg.sender}: ${replyMsg.text.take(80)}\n\n$sentText"
-                            onMessageSent(quoted)
+                            // Reply metadata travels inside the E2EE envelope: no
+                            // plaintext "> @sender" prefix is inlined into the text.
+                            onReplyMessageSent(sentText, replyMsg)
                             replyingToMessage = null
                         } else {
                             onMessageSent(sentText)
                         }
                     }
                 },
+                onTyping = onTyping,
                 onAttachment = onAttachmentSent,
                 onSendVoice = onSendVoiceMessage,
                 onSendMedia = onSendMediaMessage,
@@ -2535,6 +2645,7 @@ private val UNDECRYPTABLE_MARKERS = listOf(
 /** True when a row is a persisted decryption-failure marker rather than plaintext. */
 internal fun isUndecryptableMessage(message: MessageEntity): Boolean =
     message.status == "integrity_error" || message.status == "tampered" ||
+        com.example.util.TextSanitizer.looksLikeCiphertext(message.text) ||
         UNDECRYPTABLE_MARKERS.any { message.text.startsWith(it) }
 
 /** Human explanation shown instead of raw ciphertext/error markers. */
@@ -2554,6 +2665,7 @@ fun MessageBubble(
     searchQuery: String = "",
     isGroupedWithPrevious: Boolean = false,
     senderAva: String = "",
+    peerName: String = "",
     // AI answers carry code blocks and tables; 280dp squeezed them into a
     // vertical sliver, so assistant chats get a wider bubble.
     wideBubbles: Boolean = false,
@@ -2567,6 +2679,8 @@ fun MessageBubble(
     onReaction: (MessageEntity, String) -> Unit = { _, _ -> },
     onEdit: (MessageEntity) -> Unit = {},
     onDelete: (MessageEntity) -> Unit = {},
+    onDeleteForMe: (MessageEntity) -> Unit = {},
+    onReplyTap: (MessageEntity) -> Unit = {},
     canReport: Boolean = false,
     onReport: (MessageEntity) -> Unit = {}
 ) {
@@ -2703,13 +2817,66 @@ fun MessageBubble(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                     Column {
+                        if (message.forwardedFrom.isNotBlank()) {
+                            Text(
+                                text = "${strings.forwardedFrom} ${message.forwardedFrom}",
+                                color = txtColor.copy(alpha = 0.78f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        if (message.replyToText.isNotBlank()) {
+                            val replyAuthor = if (message.replyToSender == "me") strings.you else peerName.ifBlank { message.replyToSender }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (message.isMe) Color.White.copy(alpha = 0.14f)
+                                        else if (isDark) HexDarkSurfaceElevated else LightBgActive
+                                    )
+                                    .clickable { onReplyTap(message) }
+                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(30.dp)
+                                            .background(
+                                                if (message.isMe) Color.White.copy(alpha = 0.85f) else SpotifyGreen,
+                                                RoundedCornerShape(2.dp)
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Column {
+                                        Text(
+                                            text = replyAuthor,
+                                            color = if (message.isMe) Color.White else SpotifyGreen,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = message.replyToText,
+                                            color = txtColor.copy(alpha = 0.85f),
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                        }
                         if (message.type == "call") {
                             // System-style centered entry: no bubble, no icons.
                             Text(
                                 text = message.text,
                                 color = com.example.ui.theme.HexTextSecondary,
                                 fontSize = 12.sp,
-                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                             )
@@ -2902,6 +3069,18 @@ fun MessageBubble(
                             modifier = Modifier.testTag("message_report_action")
                         )
                     }
+                    // Local-only delete works for own and peer messages alike.
+                    if (!undecryptable) {
+                        DropdownMenuItem(
+                            text = { Text(strings.deleteMessageForMe) },
+                            onClick = {
+                                expanded = false
+                                onDeleteForMe(message)
+                            },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                            modifier = Modifier.testTag("message_delete_for_me")
+                        )
+                    }
                 }
             }
             if (reactionChips.isNotEmpty()) {
@@ -2987,7 +3166,7 @@ fun MessageBubble(
                             Text(
                                 "${strings.failedToSend} - ${strings.retry}",
                                 color = HexDanger,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 modifier = Modifier.clickable { onRetry() }
                             )
                         }
@@ -3008,10 +3187,19 @@ fun MessageBubble(
                 }
                 if (message.status != "error") {
                     Text(
-                        text = message.time,
+                        text = com.example.util.MessageTime.normalize(message.time),
                         color = if (isDark) DarkTxtSec else LightTxtSec,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                if (message.editedAt > 0L) {
+                    Text(
+                        text = strings.edited,
+                        color = if (isDark) DarkTxtSec else LightTxtSec,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
                 }
                 if (!message.isMe && (!message.signatureValid || message.status == "integrity_error" || message.status == "key_rotated")) {
@@ -3186,13 +3374,27 @@ fun InputBarLayout(
     onSendVoice: (java.io.File, Int) -> Unit,
     onSendMedia: (android.net.Uri, String) -> Unit = { _, _ -> },
     onSendLocation: (com.example.util.LocationPayload) -> Unit = {},
+    onTyping: () -> Unit = {},
     initialText: String = ""
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(initialText) {
-        // Always mirror the edit target: when editing is cancelled/saved initialText
-        // becomes "" and the stale edited draft must be cleared from the input.
-        text = initialText
+    // Per-chat drafts: persisted so switching chats / closing the app never loses
+    // half-typed text. Editing mode (initialText non-empty) never overwrites drafts.
+    val draftContext = androidx.compose.ui.platform.LocalContext.current
+    val draftPrefs = remember(draftContext) { com.example.data.SecurePrefsManager.getPrefs(draftContext) }
+    val draftKey = "chat_draft_$chatId"
+    var text by rememberSaveable(chatId) { mutableStateOf("") }
+    var wasEditing by remember(chatId) { mutableStateOf(false) }
+    LaunchedEffect(chatId, initialText) {
+        if (initialText.isNotEmpty()) {
+            text = initialText
+            wasEditing = true
+        } else {
+            // Leaving edit mode clears the input; otherwise restore the saved draft.
+            val restored = if (wasEditing) "" else (draftPrefs.getString(draftKey, "") ?: "")
+            text = restored
+            wasEditing = false
+            com.example.data.ChatDrafts.set(chatId, restored)
+        }
     }
     val strings = LocalStrings.current
     val txtMain = if (isDark) DarkTxtMain else LightTxtMain
@@ -3273,6 +3475,7 @@ fun InputBarLayout(
     }
 
     var showAttachmentMenu by remember { mutableStateOf(false) }
+    var showEmojiPicker by remember { mutableStateOf(false) }
 
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -3372,31 +3575,22 @@ fun InputBarLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Quiet ghost actions: no filled circles competing with the composer.
             // Clip / Paperclip button with Dropdown menu
             Box {
                 IconButton(
                     onClick = { showAttachmentMenu = true },
                     modifier = Modifier.testTag("attachment_btn")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(
-                                if (isDark) DarkBgActive else LightBgActive,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AttachFile,
-                            contentDescription = strings.attachFile,
-                            tint = if (isDark) DarkTxtSec else LightTxtSec,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.AttachFile,
+                        contentDescription = strings.attachFile,
+                        tint = txtSec,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
                 DropdownMenu(
@@ -3436,20 +3630,72 @@ fun InputBarLayout(
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            // Emoji panel: one-tap insert into the composer (drafts + typing hint included).
+            Box {
+                IconButton(
+                    onClick = { showEmojiPicker = true },
+                    modifier = Modifier.testTag("emoji_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.EmojiEmotions,
+                        contentDescription = strings.emoji,
+                        tint = txtSec,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = showEmojiPicker,
+                    onDismissRequest = { showEmojiPicker = false },
+                    modifier = Modifier.background(if (isDark) HexDarkSurfaceElevated else LightBgSurface)
+                ) {
+                    val emojis = listOf(
+                        "😀", "😂", "😊", "😍", "😘", "😎", "🤔", "😅",
+                        "😢", "😡", "😭", "🤯", "🥳", "😱", "🤩", "😇",
+                        "👍", "👎", "👏", "🙏", "💪", "🤝", "👌", "❤️",
+                        "🔥", "🎉", "✨", "💯", "🥰", "😉", "🤗", "😴"
+                    )
+                    emojis.chunked(8).forEach { rowEmojis ->
+                        Row {
+                            rowEmojis.forEach { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val updated = (text + emoji).take(500)
+                                            text = updated
+                                            if (initialText.isEmpty()) {
+                                                draftPrefs.edit().putString(draftKey, updated).apply()
+                                                com.example.data.ChatDrafts.set(chatId, updated)
+                                            }
+                                            onTyping()
+                                        }
+                                        .testTag("emoji_pick_$emoji"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 18.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
-            // Text pill-shape typing area
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Text field: soft rounded rect (not a full pill) with a hairline that
+            // warms up to the accent only while there is something to send.
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput)
                     .border(
                         width = 1.dp,
                         color = if (text.isNotBlank() || isRecording) SpotifyGreen.copy(alpha = 0.5f) else border,
-                        shape = RoundedCornerShape(24.dp)
+                        shape = RoundedCornerShape(20.dp)
                     )
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (isRecording) {
@@ -3494,7 +3740,18 @@ fun InputBarLayout(
 
                     BasicTextField(
                         value = text,
-                        onValueChange = { if (it.length <= 500) text = it },
+                        onValueChange = { newValue ->
+                            if (newValue.length <= 500) {
+                                val changed = newValue != text
+                                text = newValue
+                                if (initialText.isEmpty()) {
+                                    draftPrefs.edit().putString(draftKey, newValue).apply()
+                                    com.example.data.ChatDrafts.set(chatId, newValue)
+                                }
+                                // Throttled upstream: fire a peer typing hint while text grows.
+                                if (changed && newValue.isNotBlank()) onTyping()
+                            }
+                        },
                         textStyle = TextStyle(
                             color = txtMain,
                             fontSize = 14.sp,
@@ -3511,6 +3768,10 @@ fun InputBarLayout(
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onSend(text)
                                     text = ""
+                                    if (initialText.isEmpty()) {
+                                        draftPrefs.edit().remove(draftKey).apply()
+                                        com.example.data.ChatDrafts.clear(chatId)
+                                    }
                                 }
                             }
                         ),
@@ -3530,7 +3791,7 @@ fun InputBarLayout(
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             // Send button or Microphone
             val isEnabled = text.isNotBlank() && !isSending
@@ -3547,6 +3808,10 @@ fun InputBarLayout(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onSend(text)
                             text = ""
+                            if (initialText.isEmpty()) {
+                                draftPrefs.edit().remove(draftKey).apply()
+                                com.example.data.ChatDrafts.clear(chatId)
+                            }
                             kbController?.hide()
                             focusManager.clearFocus()
                         }
@@ -3558,7 +3823,7 @@ fun InputBarLayout(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .background(
                                 if (isEnabled) SpotifyGreen else if (isDark) HexDarkSurfaceHover else HexLightBorder,
                                 shape = CircleShape
@@ -3569,7 +3834,7 @@ fun InputBarLayout(
                             imageVector = Icons.Default.Send,
                             contentDescription = strings.sendMessage,
                             tint = if (isEnabled) Color.White else if (isDark) HexTextTertiary else HexLightTextSecondary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -3606,7 +3871,7 @@ fun InputBarLayout(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .background(if (isRecording) HexDanger else SpotifyGreen, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -3849,14 +4114,14 @@ fun JumpingTypingIndicator(color: Color, modifier: Modifier = Modifier) {
     fun Dot(delayMillis: Int) {
         val translationY by infiniteTransition.animateFloat(
             initialValue = 0f,
-            targetValue = -5f,
+            targetValue = -3f,
             animationSpec = infiniteRepeatable(
                 animation = keyframes {
-                    durationMillis = 600
-                    0f at 0 with FastOutSlowInEasing
-                    -5f at 150 with FastOutSlowInEasing
-                    0f at 300 with FastOutSlowInEasing
-                    0f at 600
+                    durationMillis = 900
+                    0f at 0 with HexMotion.Easing
+                    -3f at 220 with HexMotion.Easing
+                    0f at 440 with HexMotion.Easing
+                    0f at 900
                 },
                 repeatMode = RepeatMode.Restart,
                 initialStartOffset = StartOffset(delayMillis)

@@ -23,6 +23,20 @@ object CallSignaling {
     const val KIND_BYE = "bye"
 
     /**
+     * Ephemeral "peer is typing" signal. It rides the same private pair topic
+     * (and the same RLS policy) as calls; receivers route it to the typing
+     * indicator instead of the call state machine. No callId is needed.
+     */
+    const val KIND_TYPING = "typing"
+
+    /**
+     * Ephemeral presence heartbeat ("I am online"). Rides the same private pair
+     * topic as calls; sent every Realtime heartbeat tick while the app is in the
+     * foreground and routed to the online dot, never to the call state machine.
+     */
+    const val KIND_PRESENCE = "presence"
+
+    /**
      * Deterministic Realtime topic for a call between [uidA] and [uidB].
      * Order-independent: both peers always compute the same topic.
      */
@@ -68,6 +82,12 @@ object CallSignaling {
         val base = signalPayload(KIND_BYE, fromUid, callId)
         return if (reason.isNullOrBlank()) base else base + ("reason" to reason)
     }
+
+    /** Typing indicator payload (no callId — ephemeral UI hint only). */
+    fun typingPayload(fromUid: String): Map<String, Any?> = signalPayload(KIND_TYPING, fromUid, "")
+
+    /** Online heartbeat payload (no callId — ephemeral presence hint only). */
+    fun presencePayload(fromUid: String): Map<String, Any?> = signalPayload(KIND_PRESENCE, fromUid, "")
 
     /**
      * Phoenix channel frame used to broadcast a call signal on [topic]

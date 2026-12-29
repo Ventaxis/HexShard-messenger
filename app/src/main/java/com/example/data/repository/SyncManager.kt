@@ -514,7 +514,11 @@ class SyncManager(
         val resolvedType: String,
         val signatureValid: Boolean,
         val isDecryptionError: Boolean,
-        val trustStatus: DecryptionTrustStatus
+        val trustStatus: DecryptionTrustStatus,
+        val replyToId: String = "",
+        val replyToSender: String = "",
+        val replyToText: String = "",
+        val forwardedFrom: String = ""
     )
 
     /** JSON null must never leak into strings as the literal "null". */
@@ -622,6 +626,10 @@ class SyncManager(
         var signatureValid = true
         var isDecryptionError = false
         var trustStatus = DecryptionTrustStatus.VERIFIED
+        var replyToId = ""
+        var replyToSender = ""
+        var replyToText = ""
+        var forwardedFrom = ""
 
         // Only the server-seeded Saved Messages welcome of THIS account is plaintext.
         // Never bypass E2EE for another sender/chat merely because encryption_version=0
@@ -636,6 +644,12 @@ class SyncManager(
             isMe = record.recipient.startsWith("ai_") || record.recipient == "ai_assistant"
             resolvedSender = if (isMe) "me" else {
                 if (record.personaId?.lowercase() == "ventaxis") "Ventaxis AI" else "HexShard AI"
+            }
+            // Older builds wrote E2EE envelopes into AI conversations too. Never
+            // persist or preview that ciphertext as if it were plain model text.
+            if (TextSanitizer.looksLikeCiphertext(record.payloadString)) {
+                isDecryptionError = true
+                trustStatus = DecryptionTrustStatus.DECRYPTION_FAILED
             }
         } else if (isPlaintextServerRow) {
             // Server-seeded Saved Messages welcome is stored with encryption_version=0
@@ -704,16 +718,21 @@ class SyncManager(
                 }
             }
 
-            if (!isDecryptionError && decryptedResult.plainText.startsWith("{") && decryptedResult.plainText.endsWith("}")) {
-                try {
-                    val json = JSONObject(decryptedResult.plainText)
-                    if (json.has("audioUrl") || json.has("type")) {
-                        resolvedText = json.optString("text", resolvedText)
-                        resolvedAudioUrl = json.optString("audioUrl").takeIf { it.isNotBlank() }
-                        if (json.has("duration")) resolvedDuration = json.optInt("duration")
-                        resolvedType = json.optString("type", record.type)
-                    }
-                } catch (_: Exception) {}
+            if (!isDecryptionError) {
+                // Structured E2EE envelope: media URL, reply reference and forward
+                // attribution travel inside the ciphertext. parse() returns null for
+                // ordinary text and malformed JSON, leaving the plaintext untouched.
+                val envelope = com.example.util.MediaMessagePayload.parse(decryptedResult.plainText, record.type)
+                if (envelope != null) {
+                    resolvedText = envelope.text
+                    resolvedAudioUrl = envelope.audioUrl
+                    resolvedDuration = envelope.duration
+                    resolvedType = envelope.type
+                    replyToId = envelope.replyToId
+                    replyToSender = envelope.replyToSender
+                    replyToText = envelope.replyToText
+                    forwardedFrom = envelope.forwardedFrom
+                }
             }
         }
 
@@ -726,7 +745,11 @@ class SyncManager(
             resolvedType = resolvedType,
             signatureValid = signatureValid,
             isDecryptionError = isDecryptionError,
-            trustStatus = trustStatus
+            trustStatus = trustStatus,
+            replyToId = replyToId,
+            replyToSender = replyToSender,
+            replyToText = replyToText,
+            forwardedFrom = forwardedFrom
         )
     }
 
@@ -820,6 +843,18 @@ class SyncManager(
             val healFailedRow = com.example.crypto.CryptoTrustPolicy.canHeal(existing.status, !content.isDecryptionError)
             if (healFailedRow || (record.editedAt != null && !content.isDecryptionError)) {
                 chatDao.updateMessageText(existing.id, content.resolvedText, existing.timestamp, currentUserId)
+                chatDao.updateMessageEnvelopeMeta(
+                    existing.id,
+                    content.replyToId,
+                    content.replyToSender,
+                    content.replyToText,
+                    content.forwardedFrom,
+                    currentUserId
+                )
+                if (record.editedAt != null) {
+                    val editedMillis = parseServerTimestampMillis(record.editedAt)
+                    if (editedMillis > 0L) chatDao.updateMessageEditedAt(existing.id, editedMillis, currentUserId)
+                }
                 chatDao.updateMessageStatus(existing.id, messageStatus, currentUserId)
                 chatDao.updateMessageSignatureValid(existing.id, content.signatureValid, currentUserId)
                 conversationRepository.updateChatPreview(existing.chatId, buildLocalizedPreview(content), record.timeStr, System.currentTimeMillis())
@@ -856,7 +891,12 @@ class SyncManager(
             signatureValid = content.signatureValid,
             encryptionVersion = if (record.isSelfMessage && record.idempotencyKey.startsWith("init_saved_msg_")) 0 else 2,
             personaId = record.personaId,
-            serverSequence = record.sequence
+            serverSequence = record.sequence,
+            editedAt = parseServerTimestampMillis(record.editedAt),
+            replyToId = content.replyToId,
+            replyToSender = content.replyToSender,
+            replyToText = content.replyToText,
+            forwardedFrom = content.forwardedFrom
         )
         val rowId = chatDao.insertMessageIfNotExists(msg)
         return if (rowId > 0) {
@@ -898,10 +938,23 @@ class SyncManager(
         }
     }
 
+    /** Server `edited_at` timestamp string as epoch millis (0 when absent/unparseable). */
+    private fun parseServerTimestampMillis(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        return try {
+            var iso = raw.replace(' ', 'T')
+            if (iso.endsWith("+00")) iso = iso.dropLast(3) + "Z"
+            if (iso.endsWith("-00")) iso = iso.dropLast(3) + "Z"
+            java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     /** Localized plain-word chat preview (never raw ciphertext/error markers). */
     private fun buildLocalizedPreview(content: ResolvedContent): String {
         val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
-        if (content.isDecryptionError) {
+        if (content.isDecryptionError || TextSanitizer.looksLikeCiphertext(content.resolvedText)) {
             return if (isRu) "Повреждённое сообщение" else "Corrupted message"
         }
         return when (content.resolvedType) {
@@ -1005,13 +1058,20 @@ class SyncManager(
                 if (isSelfEntry || pubKey != null) {
                     val localMsg = chatDao.getMessageByIdempotencyKey(entry.idempotencyKey, currentUserId)
                     if (localMsg != null) {
-                        // Media rows must re-encrypt the SAME payload the immediate
-                        // path would build — URL inside the JSON, not just the caption.
+                        // Media rows and structured replies/forwards must re-encrypt
+                        // the SAME envelope the immediate path would build.
+                        val replyRef = if (localMsg.replyToText.isNotBlank()) {
+                            com.example.util.MediaMessagePayload.ReplyRef(
+                                localMsg.replyToId, localMsg.replyToSender, localMsg.replyToText
+                            )
+                        } else null
                         val plainText = com.example.util.MediaMessagePayload.plaintextForOutgoing(
                             text = localMsg.text,
                             audioUrl = localMsg.audioUrl,
                             type = localMsg.type,
-                            duration = localMsg.duration
+                            duration = localMsg.duration,
+                            reply = replyRef,
+                            forwardedFrom = localMsg.forwardedFrom
                         )
                         if (com.example.util.MediaMessagePayload.hasEncodableContent(localMsg.text, localMsg.audioUrl)) {
                             val enc = cryptoRepository.encryptOutboundMessage(

@@ -16,8 +16,6 @@ import com.example.network.AiResult
 import com.example.network.AiAssistantService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.text.SimpleDateFormat
-import java.util.*
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
@@ -599,6 +597,82 @@ class ChatViewModel @Inject constructor(
                 loadBlockStatusForSelectedChat(id)
             }
         }
+        // Peer typing hints travel over the existing private call pair topic
+        // (CallSignalingManager); show the same indicator used for AI replies for
+        // a few seconds after each hint.
+        viewModelScope.launch {
+            com.example.calls.CallSignalingManager.typingEvents.collect { ev ->
+                try {
+                    val chat = repository.getChatByRecipientId(ev.fromUid) ?: return@collect
+                    if (chat.isSavedMessages || chat.isAiAssistant) return@collect
+                    _typingChatId.value = chat.id
+                    peerTypingClearJob?.cancel()
+                    peerTypingClearJob = viewModelScope.launch {
+                        kotlinx.coroutines.delay(4000L)
+                        if (_typingChatId.value == chat.id) _typingChatId.value = null
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Ephemeral hint: never let a failure break the collector.
+                }
+            }
+        }
+        // Online heartbeats from peers on the same private pair topic: mirror into
+        // the chat row (the list/header already render status == "online"); go
+        // offline after 60s of silence (two missed 25s ticks).
+        viewModelScope.launch {
+            com.example.calls.CallSignalingManager.presenceEvents.collect { ev ->
+                try {
+                    val chat = repository.getChatByRecipientId(ev.fromUid) ?: return@collect
+                    if (chat.isSavedMessages || chat.isAiAssistant) return@collect
+                    if (chat.status != "online") repository.setChatStatus(chat.id, "online")
+                    peerOfflineJobs.remove(chat.id)?.cancel()
+                    val job = viewModelScope.launch {
+                        kotlinx.coroutines.delay(60_000L)
+                        if (peerOfflineJobs[chat.id] == coroutineContext[Job]) {
+                            peerOfflineJobs.remove(chat.id)
+                            repository.setChatStatus(chat.id, "offline")
+                        }
+                    }
+                    peerOfflineJobs[chat.id] = job
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Ephemeral hint: never let a failure break the collector.
+                }
+            }
+        }
+    }
+
+    private var peerTypingClearJob: Job? = null
+    private val typingThrottle = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val peerOfflineJobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
+
+    /**
+     * Called on every composer text change. Throttled per chat (2.5s) and only
+     * for DIRECT chats: sends an ephemeral typing hint to the peer over the
+     * already joined private pair topic.
+     */
+    fun notifyTyping(chatId: Int) {
+        val now = System.currentTimeMillis()
+        val last = typingThrottle[chatId] ?: 0L
+        if (now - last < 2500L) return
+        typingThrottle[chatId] = now
+        viewModelScope.launch {
+            try {
+                val chat = repository.getChatById(chatId) ?: return@launch
+                if (chat.isSavedMessages || chat.isAiAssistant) return@launch
+                if (chat.getConversationType() != com.example.data.ConversationType.DIRECT) return@launch
+                val peer = cryptoPeerUid(chat)
+                if (peer.isBlank() || peer == "self" || peer.startsWith("ai_") || peer == repository.getCurrentUserId()) return@launch
+                com.example.calls.CallSignalingManager.sendTyping(peer)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort hint only.
+            }
+        }
     }
 
     fun onAccountChanged() {
@@ -611,6 +685,8 @@ class ChatViewModel @Inject constructor(
     /** Activity returned to foreground: re-arm realtime and catch up missed messages. */
     fun onAppForeground() {
         com.example.data.ActiveChatTracker.setForeground(true)
+        // Announce "online" to watched peers right away (the 25s tick repeats it).
+        com.example.calls.CallSignalingManager.broadcastPresence()
         try {
             repository.refreshAccount()
         } catch (_: Exception) {
@@ -634,6 +710,16 @@ class ChatViewModel @Inject constructor(
     /** Activity left the screen: incoming messages now count as unread. */
     fun onAppBackground() {
         com.example.data.ActiveChatTracker.setForeground(false)
+        // Nobody is "online" while the app is backgrounded: clear stale dots.
+        viewModelScope.launch {
+            try {
+                repository.markAllOnlineOffline()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort.
+            }
+        }
     }
 
     fun ensureDefaultChats() {
@@ -1223,7 +1309,11 @@ class ChatViewModel @Inject constructor(
             }
     }
 
-    fun sendMessage(text: String, isAttachment: Boolean = false) {
+    fun sendMessage(
+        text: String,
+        isAttachment: Boolean = false,
+        replyTo: com.example.data.database.MessageEntity? = null
+    ) {
         val cid = _selectedChatId.value ?: return
         val trimmed = text.trim()
         
@@ -1264,6 +1354,27 @@ class ChatViewModel @Inject constructor(
                     else "ai_ventaxis"
                 } else recipientId
 
+                // Reply metadata travels inside the E2EE envelope (never as a
+                // plaintext quote prefix in the message text). AI transcripts are
+                // plain text on the server, so replies there stay unsupported.
+                val replyRef = replyTo
+                    ?.takeIf { !isAiChat }
+                    ?.let { ref ->
+                        val preview = ref.text.take(200).ifBlank {
+                            when (ref.type) {
+                                "image" -> "[" + (if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "фото" else "photo") + "]"
+                                "video" -> "[" + (if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "видео" else "video") + "]"
+                                "voice" -> "[" + (if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "голосовое" else "voice") + "]"
+                                else -> "[" + (if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "вложение" else "attachment") + "]"
+                            }
+                        }
+                        com.example.util.MediaMessagePayload.ReplyRef(
+                            id = ref.serverMessageId.ifBlank { ref.idempotencyKey },
+                            sender = if (ref.isMe) "me" else ref.sender,
+                            text = preview
+                        )
+                    }
+
                 val msgId = repository.sendMessage(
                     chatId = cid,
                     sender = "me",
@@ -1274,7 +1385,8 @@ class ChatViewModel @Inject constructor(
                     status = if (isSelfChat || isAiChat) "delivered" else "sending",
                     recipientId = finalRecipientId,
                     idempotencyKey = idempotencyKey,
-                    personaId = if (isAiChat) activeAi.personaId else null
+                    personaId = if (isAiChat) activeAi.personaId else null,
+                    reply = replyRef
                 )
                 
                 _isSending.value = false
@@ -1425,6 +1537,63 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Builds the local plain-text transcript of a chat for the SAF export flow.
+     * The user picks the destination file in [ChatArea]; this only supplies text.
+     */
+    fun requestChatExport(chatId: Int, onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val chat = repository.getChatById(chatId)
+                val messages = repository.getAllMessagesForChat(chatId).filter { !it.hiddenForMe }
+                val sb = StringBuilder()
+                sb.appendLine("# ${chat?.name ?: "HexShard"} — HexShard")
+                for (m in messages) {
+                    val who = if (m.isMe) "me" else m.sender
+                    val edited = if (m.editedAt > 0L) " (edited)" else ""
+                    val forwarded = if (m.forwardedFrom.isNotBlank()) " [forwarded: ${m.forwardedFrom}]" else ""
+                    val reply = if (m.replyToText.isNotBlank()) " ↪ ${m.replyToText.take(60)}" else ""
+                    sb.appendLine("[${com.example.util.MessageTime.normalize(m.time)}] $who$edited$forwarded$reply: ${m.text}")
+                }
+                onReady(sb.toString())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Chat export failed for chat $chatId")
+                emitToast(
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN)
+                        "Не удалось экспортировать чат" else "Could not export the chat"
+                )
+            }
+        }
+    }
+
+    /** Explicit "mark as unread" from the chat list menu. */
+    fun markChatUnread(chatId: Int) {
+        viewModelScope.launch {
+            try {
+                repository.markChatUnread(chatId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to mark chat $chatId unread")
+            }
+        }
+    }
+
+    /** Local-only delete: hides the message on this device, server copy untouched. */
+    fun deleteMessageForMe(messageId: Int) {
+        viewModelScope.launch {
+            try {
+                repository.hideMessageForMe(messageId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to hide message $messageId locally")
+            }
+        }
+    }
+
     /** Toggles the caller's reaction on a message; the aggregate updates via the RPC response. */
     fun toggleReaction(messageId: Int, emoji: String) {
         viewModelScope.launch {
@@ -1452,6 +1621,14 @@ class ChatViewModel @Inject constructor(
                 val timeStr = getFormattedTime()
                 val idempotencyKey = generateIdempotencyKey()
                 val targetRecipient = cryptoPeerUid(targetChat)
+                // Attribution: forwarded copies carry the original author's display
+                // name (the peer's chat name for incoming, "You/Вы" for own messages).
+                val originChat = repository.getChatById(message.chatId)
+                val forwardedFrom = if (message.isMe) {
+                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "вас" else "you"
+                } else {
+                    originChat?.name?.takeIf { it.isNotBlank() } ?: message.sender
+                }
 
                 var audioUrl = message.audioUrl
                 var duration = message.duration
@@ -1509,7 +1686,8 @@ class ChatViewModel @Inject constructor(
                     audioUrl = audioUrl,
                     duration = duration,
                     recipientId = targetRecipient,
-                    idempotencyKey = idempotencyKey
+                    idempotencyKey = idempotencyKey,
+                    forwardedFrom = forwardedFrom
                 )
                 if (forwardedId == -1L) {
                     emitToast(
@@ -1899,8 +2077,5 @@ class ChatViewModel @Inject constructor(
         return "hexagon"
     }
 
-    private fun getFormattedTime(): String {
-        val sdf = SimpleDateFormat("h:mm a", Locale.getDefault())
-        return sdf.format(Date())
-    }
+    private fun getFormattedTime(): String = com.example.util.MessageTime.now()
 }

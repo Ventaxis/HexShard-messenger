@@ -166,6 +166,7 @@ fun SettingsScreen(
     var appLockEnabled by remember { mutableStateOf(com.example.security.AppLockManager.isLockEnabled(context)) }
     var appLockBiometricEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isAppLockBiometricEnabled(context)) }
     var blockScreenshotsEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isBlockScreenshotsEnabled(context)) }
+    var presenceSharingEnabled by remember { mutableStateOf(com.example.data.SecurePrefsManager.isPresenceSharingEnabled(context)) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     val biometricAvailable = remember { com.example.security.AppLockBiometrics.isAvailable(context) }
 
@@ -1786,7 +1787,7 @@ fun SettingsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        strings.profile,
+                        strings.settings,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Medium,
                         color = HexTextPrimary
@@ -2248,6 +2249,18 @@ fun SettingsScreen(
                             else "Hide content in recent apps and block screenshots and screen recording",
                         checked = blockScreenshotsEnabled,
                         onCheckedChange = { applyBlockScreenshots(it) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                    SettingsToggleItem(
+                        icon = Icons.Default.EmojiEmotions,
+                        title = if (isRu) "Онлайн-статус и «печатает»" else "Online status & typing",
+                        subtitle = if (isRu) "Сообщать собеседникам, что вы в сети и печатаете"
+                            else "Let contacts see when you are online and typing",
+                        checked = presenceSharingEnabled,
+                        onCheckedChange = { enabled ->
+                            presenceSharingEnabled = enabled
+                            com.example.data.SecurePrefsManager.setPresenceSharingEnabled(context, enabled)
+                        }
                     )
                 }
             }
@@ -2947,16 +2960,16 @@ fun SettingsItem(
         modifier = Modifier
             .fillMaxWidth()
             .hexPressEffect(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (titleColor != Color.Unspecified) titleColor else HexTextSecondary,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(18.dp))
+        Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -3102,9 +3115,9 @@ private fun SettingsToggleItem(
             imageVector = icon,
             contentDescription = null,
             tint = if (enabled) HexTextSecondary else HexTextTertiary,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(18.dp))
+        Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

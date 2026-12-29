@@ -106,6 +106,15 @@ interface AppStringsExtras {
     val archivedChats: String
     val showArchive: String
     val hideArchive: String
+    val edited: String
+    val forwardedFrom: String
+    val deleteMessageForMe: String
+    val you: String
+    val exportChat: String
+    val chatExported: String
+    val chatExportFailed: String
+    val emoji: String
+    val corruptedPreview: String
 }
 
 data class AppStringsExtrasData(
@@ -193,7 +202,16 @@ data class AppStringsExtrasData(
     override val unarchive: String,
     override val archivedChats: String,
     override val showArchive: String,
-    override val hideArchive: String
+    override val hideArchive: String,
+    override val edited: String,
+    override val forwardedFrom: String,
+    override val deleteMessageForMe: String,
+    override val you: String,
+    override val exportChat: String,
+    override val chatExported: String,
+    override val chatExportFailed: String,
+    override val emoji: String,
+    override val corruptedPreview: String
 ) : AppStringsExtras
 
 data class AppStrings(
@@ -619,7 +637,7 @@ val EnglishStrings = AppStrings(
     noConversationsYet = "No conversations yet. Tap + to start.",
     welcomeHexShard = "HexShard Messenger",
     welcomeHexShardDesc = "Select an encrypted thread on the left pane under your radar to begin exchanging shards of ideas.",
-    initialsMandatory = "Both name and initials are mandatory!",
+    initialsMandatory = "Both name and initials are mandatory",
     initialsLabel = "Initials (e.g., JD)",
     resultsCount = "%d results",
     micPermissionRequired = "Microphone permission required",
@@ -632,7 +650,7 @@ val EnglishStrings = AppStrings(
     unableToGenerateQr = "Failed to generate QR code. Please try again.",
     myProfileQrCode = "My Profile QR Code",
     resolvingProfileToken = "Resolving secure profile token...",
-    profileResolvedSuccess = "Profile resolved successfully via server!",
+    profileResolvedSuccess = "Profile resolved via server",
     tokenExpiredOrInvalid = "Token expired or invalid on server",
     invalidQrFormat = "Invalid QR: not a valid HexShard profile",
     scanQrCamera = "Scan with Camera",
@@ -642,7 +660,7 @@ val EnglishStrings = AppStrings(
     scanQrTitle = "Import via QR",
     cameraPermissionRequired = "Camera permission required to scan QR code",
     sharedLocation = "Shared Location",
-    locationOutdatedWarning = "⚠️ Location may be outdated (cached fix)",
+    locationOutdatedWarning = "Location may be outdated (cached fix)",
     invalidLocationData = "Invalid location data",
     noMapAppFound = "No map application found",
     addContact = "Add Contact",
@@ -679,7 +697,7 @@ val EnglishStrings = AppStrings(
     claimHexShardId = "Get +999 Number",
     reserveNewNumber = "Get another number",
     confirmAndActivate = "Confirm & Activate",
-    virtualNumberActivatedSuccess = "HexShard ID successfully activated!",
+    virtualNumberActivatedSuccess = "HexShard ID activated",
     selectBirthDate = "Select Date of Birth",
     birthDateHint = "e.g. 13 April 1998",
     searchUsers = "Users",
@@ -772,7 +790,16 @@ val EnglishStrings = AppStrings(
         unarchive = "Unarchive",
         archivedChats = "Archived",
         showArchive = "Show archive",
-        hideArchive = "Hide archive"
+        hideArchive = "Hide archive",
+        edited = "edited",
+        forwardedFrom = "Forwarded from",
+        deleteMessageForMe = "Delete for me",
+        you = "You",
+        exportChat = "Export chat",
+        chatExported = "Chat exported",
+        chatExportFailed = "Could not export the chat",
+        emoji = "Emoji",
+        corruptedPreview = "Corrupted message"
     )
 )
 
@@ -951,20 +978,20 @@ val RussianStrings = AppStrings(
     noConversationsYet = "Нет диалогов. Нажмите + чтобы начать.",
     welcomeHexShard = "HexShard Messenger",
     welcomeHexShardDesc = "Выберите зашифрованный чат слева, чтобы начать общение.",
-    initialsMandatory = "Имя и инициалы обязательны!",
+    initialsMandatory = "Имя и инициалы обязательны",
     initialsLabel = "Инициалы (напр. ИИ)",
     resultsCount = "Результатов: %d",
     micPermissionRequired = "Требуется разрешение на запись звука",
     ventaxisDesc = "Ventaxis AI • Умный ассистент",
     hexagonDesc = "HexShard AI • Быстрый ассистент",
     noMessagesFound = "Сообщения по запросу «%s» не найдены",
-    sayHiTo = "Напишите первое сообщение для %s!",
+    sayHiTo = "Напишите первое сообщение для %s",
     profileQrCode = "QR-код профиля",
     generatingShareToken = "Генерация защищённого токена...",
     unableToGenerateQr = "Не удалось создать QR-код. Попробуйте снова.",
     myProfileQrCode = "Мой QR-код профиля",
     resolvingProfileToken = "Проверка защищённого токена профиля...",
-    profileResolvedSuccess = "Профиль успешно получен и подтверждён сервером!",
+    profileResolvedSuccess = "Профиль получен и подтверждён сервером",
     tokenExpiredOrInvalid = "Токен истёк или недействителен на сервере",
     invalidQrFormat = "Неверный QR: не является профилем HexShard",
     scanQrCamera = "Сканировать камерой",
@@ -974,7 +1001,7 @@ val RussianStrings = AppStrings(
     scanQrTitle = "Импорт через QR",
     cameraPermissionRequired = "Для сканирования QR-кода требуется доступ к камере",
     sharedLocation = "Геолокация",
-    locationOutdatedWarning = "⚠️ Геолокация может быть устаревшей (кэшированная точка)",
+    locationOutdatedWarning = "Геолокация может быть устаревшей (кэшированная точка)",
     invalidLocationData = "Некорректные данные геолокации",
     noMapAppFound = "Приложение карт не найдено",
     addContact = "Добавить контакт",
@@ -1011,7 +1038,7 @@ val RussianStrings = AppStrings(
     claimHexShardId = "Получить номер +999",
     reserveNewNumber = "Получить другой номер",
     confirmAndActivate = "Подтвердить и активировать",
-    virtualNumberActivatedSuccess = "HexShard ID успешно активирован!",
+    virtualNumberActivatedSuccess = "HexShard ID активирован",
     selectBirthDate = "Выберите дату рождения",
     birthDateHint = "например, 13 апреля 1998",
     searchUsers = "Пользователи",
@@ -1104,7 +1131,16 @@ val RussianStrings = AppStrings(
         unarchive = "Из архива",
         archivedChats = "Архив",
         showArchive = "Показать архив",
-        hideArchive = "Скрыть архив"
+        hideArchive = "Скрыть архив",
+        edited = "изменено",
+        forwardedFrom = "Переслано от",
+        deleteMessageForMe = "Удалить у себя",
+        you = "Вы",
+        exportChat = "Экспорт чата",
+        chatExported = "Чат экспортирован",
+        chatExportFailed = "Не удалось экспортировать чат",
+        emoji = "Эмодзи",
+        corruptedPreview = "Повреждённое сообщение"
     )
 )
 

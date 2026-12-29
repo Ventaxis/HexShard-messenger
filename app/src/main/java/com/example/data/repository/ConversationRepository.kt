@@ -165,6 +165,21 @@ class ConversationRepository(
     suspend fun toggleChatArchive(chatId: Int, accountId: String = getCurrentAccountId()): Boolean =
         updateChatSetting(chatId, accountId, isMuteSetting = false)
 
+    /** Ephemeral peer presence from the private pair topic: mirrors online/offline into the chat row. */
+    suspend fun setChatStatus(chatId: Int, status: String, accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {
+        if (accountId.isNotBlank()) chatDao.updateChatStatus(chatId, status, accountId)
+    }
+
+    /** App went to background: no peer can be "online" on our screen anymore. */
+    suspend fun markAllOnlineOffline(accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {
+        if (accountId.isNotBlank()) chatDao.resetStaleOnlineStatusesForAccount(accountId)
+    }
+
+    /** Explicit "mark as unread" from the chat list menu: raises an empty badge to 1. */
+    suspend fun markChatUnread(chatId: Int, accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {
+        if (accountId.isNotBlank()) chatDao.markChatUnread(chatId, accountId)
+    }
+
     private suspend fun updateChatSetting(chatId: Int, accountId: String, isMuteSetting: Boolean): Boolean = withContext(Dispatchers.IO) {
         if (accountId.isBlank()) return@withContext false
         val chat = chatDao.getChatById(chatId, accountId) ?: return@withContext false
@@ -226,7 +241,12 @@ class ConversationRepository(
     }
 
     suspend fun updateChatPreview(chatId: Int, preview: String, time: String, timestamp: Long, accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {
-        chatDao.updateChatPreview(chatId, preview, time, timestamp, accountId)
+        // Defense in depth: an encrypted envelope that slipped into a preview path
+        // must never be shown as a raw Base64 line in the chat list.
+        val safePreview = if (com.example.util.TextSanitizer.looksLikeCiphertext(preview)) {
+            if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "Повреждённое сообщение" else "Corrupted message"
+        } else preview
+        chatDao.updateChatPreview(chatId, safePreview, time, timestamp, accountId)
     }
 
     suspend fun populateInitialDataIfNeeded(accountId: String = getCurrentAccountId()) = withContext(Dispatchers.IO) {

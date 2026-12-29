@@ -289,7 +289,7 @@ internal fun ModerationBlockedBanner(
 ) {
     val strings = LocalStrings.current
     val containerColor = if (isDark) HexDanger.copy(alpha = 0.16f) else HexDanger.copy(alpha = 0.10f)
-    val contentColor = if (isDark) Color(0xFFF3B4B0) else HexDanger
+    val contentColor = HexDanger
 
     Surface(
         color = containerColor,

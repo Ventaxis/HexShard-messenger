@@ -14,6 +14,7 @@ object SecurePrefsManager {
     private const val KEY_APP_LOCK_PIN_SALT = "app_lock_pin_salt"
     private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
     private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots_enabled"
+    private const val KEY_PRESENCE_SHARING = "presence_sharing_enabled"
     @Volatile
     private var cachedPrefs: SharedPreferences? = null
 
@@ -543,6 +544,15 @@ object SecurePrefsManager {
 
     fun setBlockScreenshotsEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_BLOCK_SCREENSHOTS, enabled).apply()
+    }
+
+    /** Whether this device announces online presence and typing hints to peers (default on). */
+    fun isPresenceSharingEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_PRESENCE_SHARING, true)
+    }
+
+    fun setPresenceSharingEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_PRESENCE_SHARING, enabled).apply()
     }
 
     fun getSelectedAiPersona(context: Context, accountId: String): String {

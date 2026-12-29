@@ -54,6 +54,12 @@ object CallSignalingManager {
     /** A contact we keep a signaling topic open for, so incoming calls ring. */
     data class CallWatchPeer(val uid: String, val name: String)
 
+    /** Ephemeral "peer is typing" hint received on a joined pair topic. */
+    data class TypingEvent(val fromUid: String)
+
+    /** Ephemeral "peer is online" heartbeat received on a joined pair topic. */
+    data class PresenceEvent(val fromUid: String)
+
     private const val JOIN_TIMEOUT_MS = 10_000L
     private const val HEARTBEAT_INTERVAL_MS = 25_000L
     private const val MAX_RECONNECT_BACKOFF_MS = 30_000L
@@ -62,6 +68,12 @@ object CallSignalingManager {
 
     private val _signals = MutableSharedFlow<CallSignal>(extraBufferCapacity = 64)
     val signals: SharedFlow<CallSignal> = _signals.asSharedFlow()
+
+    private val _typingEvents = MutableSharedFlow<TypingEvent>(extraBufferCapacity = 32)
+    val typingEvents: SharedFlow<TypingEvent> = _typingEvents.asSharedFlow()
+
+    private val _presenceEvents = MutableSharedFlow<PresenceEvent>(extraBufferCapacity = 32)
+    val presenceEvents: SharedFlow<PresenceEvent> = _presenceEvents.asSharedFlow()
 
     private val _joinedTopics = MutableStateFlow<Set<String>>(emptySet())
     val joinedTopics: StateFlow<Set<String>> = _joinedTopics.asStateFlow()
@@ -232,6 +244,42 @@ object CallSignalingManager {
         }
     }
 
+    /**
+     * Broadcasts an ephemeral typing hint to [peerUid] on the existing private
+     * pair topic. Fire-and-forget: sendSignal drops it silently when the topic
+     * is not joined yet, and the caller throttles repeated hints.
+     */
+    fun sendTyping(peerUid: String) {
+        val context = appContext ?: return
+        if (!SecurePrefsManager.isPresenceSharingEnabled(context)) return
+        val uid = if (myUid.isNotBlank()) myUid else SecurePrefsManager.getUserId(context)
+        if (peerUid.isBlank() || uid.isBlank() || peerUid == uid) return
+        myUid = uid
+        sendSignal(peerUid, CallSignaling.typingPayload(uid))
+    }
+
+    /**
+     * Broadcasts an online heartbeat to every joined direct pair topic. Called
+     * from the Realtime heartbeat tick while the app is in the foreground and
+     * immediately on foreground resume. Silent no-op when the socket is down.
+     */
+    fun broadcastPresence() {
+        val context = appContext ?: return
+        if (!SecurePrefsManager.isPresenceSharingEnabled(context)) return
+        val uid = if (myUid.isNotBlank()) myUid else SecurePrefsManager.getUserId(context)
+        if (uid.isBlank()) return
+        val ws = webSocket ?: return
+        val payload = CallSignaling.presencePayload(uid)
+        for (topic in _joinedTopics.value) {
+            if (CallSignaling.peerFromTopic(topic, uid) == null) continue
+            try {
+                ws.send(JSONObject(CallSignaling.broadcastEnvelope(topic, payload)).toString())
+            } catch (_: Exception) {
+                // Best-effort heartbeat.
+            }
+        }
+    }
+
     /** Dev self-check support: add a topic to the desired set; joinMissingTopics joins it. */
     fun ensureTopic(topic: String) {
         desiredTopics = desiredTopics + topic
@@ -286,6 +334,11 @@ object CallSignalingManager {
                         put("ref", refCounter.incrementAndGet().toString())
                     }
                     ws.send(heartbeat.toString())
+                    // Presence rides the same 25s tick: only while the app is in
+                    // the foreground, so "online" means the chat list is reachable.
+                    if (com.example.data.ActiveChatTracker.isAppForeground) {
+                        broadcastPresence()
+                    }
                 } catch (e: Exception) {
                     Timber.w("Call signaling heartbeat failed: ${e.message}")
                 }
@@ -370,6 +423,20 @@ object CallSignalingManager {
         }
 
         val kind = body.optString("kind")
+        // Typing hints share the private pair topic but never reach the call state
+        // machine: they are ephemeral UI events with their own flow.
+        if (kind == CallSignaling.KIND_TYPING) {
+            if (_typingEvents.tryEmit(TypingEvent(fromUid))) {
+                Timber.d("Typing event received")
+            }
+            return
+        }
+        if (kind == CallSignaling.KIND_PRESENCE) {
+            if (_presenceEvents.tryEmit(PresenceEvent(fromUid))) {
+                Timber.d("Presence heartbeat received")
+            }
+            return
+        }
         val signal = CallSignal(
             kind = kind,
             fromUid = fromUid,

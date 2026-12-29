@@ -179,8 +179,11 @@ class MessageRepository(
             return@withContext false
         }
         val token = sessionToken
-        // Local cache optimistic update
-        chatDao.editMessage(messageId, newText, System.currentTimeMillis(), accountId)
+        // Local cache optimistic update (editedAt drives the "edited" marker in the bubble)
+        val oldEditedAt = msg.editedAt
+        val editNow = System.currentTimeMillis()
+        chatDao.editMessage(messageId, newText, editNow, accountId)
+        chatDao.updateMessageEditedAt(messageId, editNow, accountId)
 
         val baseUrl = SupabaseConfig.getBaseUrl()
         val anonKey = SupabaseConfig.getAnonKey(ctx)
@@ -198,12 +201,27 @@ class MessageRepository(
                 val isAi = chat?.conversationType == com.example.data.ConversationType.AI_ASSISTANT.name || chat?.conversationId?.startsWith("ai_") == true || isAiConversation(peerRecipient, conversationId = msg.conversationId)
                 val isSelfOrAi = isSaved || isAi || isSelfConversation(peerRecipient, msg.conversationId)
 
+                // Re-encrypt the same structured envelope the send path built: an
+                // edited reply/forward/media message must keep its reply reference,
+                // forward attribution and media URL inside the new ciphertext.
+                val replyRef = if (msg.replyToText.isNotBlank()) {
+                    com.example.util.MediaMessagePayload.ReplyRef(msg.replyToId, msg.replyToSender, msg.replyToText)
+                } else null
+                val plaintextToEncrypt = com.example.util.MediaMessagePayload.plaintextForOutgoing(
+                    text = newText,
+                    audioUrl = msg.audioUrl,
+                    type = msg.type,
+                    duration = msg.duration,
+                    reply = replyRef,
+                    forwardedFrom = msg.forwardedFrom
+                )
+
                 val encrypted = cryptoRepository.encryptOutboundMessage(
                     currentUserId = accountId,
                     recipientId = if (isSelfOrAi) accountId else peerRecipient,
                     conversationId = msg.conversationId,
                     idempotencyKey = msg.idempotencyKey,
-                    plainText = newText,
+                    plainText = plaintextToEncrypt,
                     isSelfOrAi = isSelfOrAi
                 )
                 val payload = JSONObject().apply {
@@ -231,12 +249,14 @@ class MessageRepository(
                 if (!rpcSuccess) {
                     // Roll back optimistic edit on server rejection
                     chatDao.editMessage(messageId, originalText, msg.timestamp, accountId)
+                    chatDao.updateMessageEditedAt(messageId, oldEditedAt, accountId)
                     return@withContext false
                 }
                 return@withContext true
             } catch (e: Exception) {
                 Timber.w(e, "editMessage remote RPC failed, rolling back local cache")
                 chatDao.editMessage(messageId, originalText, msg.timestamp, accountId)
+                chatDao.updateMessageEditedAt(messageId, oldEditedAt, accountId)
                 return@withContext false
             }
         }
@@ -293,6 +313,18 @@ class MessageRepository(
             Timber.w("Refusing to delete local message without verified server deletion")
             false
         }
+    }
+
+    /**
+     * Local-only "delete for me": hides the row on this device without touching
+     * the server copy or the peer's history. The row is kept in Room so sync,
+     * healing and reactions still work; every UI query filters hiddenForMe = 0.
+     */
+    suspend fun hideMessageForMe(messageId: Int, accountId: String = getCurrentAccountId()): Boolean = withContext(Dispatchers.IO) {
+        if (accountId.isBlank()) return@withContext false
+        val msg = chatDao.getMessageById(messageId, accountId) ?: return@withContext false
+        chatDao.hideMessageForMe(msg.id, accountId)
+        true
     }
 
     /**
@@ -407,7 +439,11 @@ class MessageRepository(
         status: String,
         iv: String,
         encryptionVersion: Int,
-        serverMessageId: String
+        serverMessageId: String,
+        replyToId: String = "",
+        replyToSender: String = "",
+        replyToText: String = "",
+        forwardedFrom: String = ""
     ): MessageEntity = MessageEntity(
         accountId = accountId,
         chatId = chatId,
@@ -427,7 +463,11 @@ class MessageRepository(
         conversationId = conversationId,
         serverMessageId = serverMessageId,
         signatureValid = true,
-        personaId = personaId
+        personaId = personaId,
+        replyToId = replyToId,
+        replyToSender = replyToSender,
+        replyToText = replyToText,
+        forwardedFrom = forwardedFrom
     )
 
     suspend fun sendMessage(
@@ -443,13 +483,19 @@ class MessageRepository(
         audioUrl: String? = null,
         duration: Int? = null,
         idempotencyKey: String = "",
-        personaId: String? = null
+        personaId: String? = null,
+        reply: com.example.util.MediaMessagePayload.ReplyRef? = null,
+        forwardedFrom: String = ""
     ): Long = withContext(Dispatchers.IO) {
         messageWriteLimiter.acquire()
         try {
             val currentUserId = getCurrentAccountId()
             val isSelfChat = isSelfConversation(recipientId = recipientId, id = chatId)
             val isAiChat = isAiConversation(recipientId = recipientId, conversationId = personaId)
+            // AI transcripts are plain text on the server (sendAiMessage RPC): a JSON
+            // envelope would be shown verbatim, so structured metadata is dropped there.
+            val effectiveReply = if (isAiChat) null else reply?.takeIf { it.text.isNotBlank() }
+            val effectiveForwardedFrom = if (isAiChat) "" else forwardedFrom.trim()
             val conversationId = conversationRepository.getChatById(chatId, currentUserId)
                 ?.conversationId
                 ?.takeIf { it.isNotBlank() }
@@ -476,7 +522,12 @@ class MessageRepository(
             // voice senders pass isAttachment=false, so the old isAttachment gate
             // dropped the URL entirely and the peer rendered a broken attachment card.
             val payloadToEncrypt = com.example.util.MediaMessagePayload.plaintextForOutgoing(
-                text = text, audioUrl = audioUrl, type = type, duration = duration
+                text = text,
+                audioUrl = audioUrl,
+                type = type,
+                duration = duration,
+                reply = effectiveReply,
+                forwardedFrom = effectiveForwardedFrom
             )
 
             // INSTANT LOCAL ECHO: the row must land in the chat BEFORE any crypto or
@@ -510,7 +561,11 @@ class MessageRepository(
                 encryptionVersion = 3,
                 // Server message id stays blank until the server confirms; callers fall
                 // back to idempotencyKey where a client key is acceptable.
-                serverMessageId = ""
+                serverMessageId = "",
+                replyToId = effectiveReply?.id.orEmpty(),
+                replyToSender = effectiveReply?.sender.orEmpty(),
+                replyToText = effectiveReply?.text.orEmpty(),
+                forwardedFrom = effectiveForwardedFrom
             )
             // AI prompts are persisted server-side by sendAiTranscript's dedicated flow —
             // a generic outbox entry would be flushed later WITHOUT personaId and
@@ -537,7 +592,11 @@ class MessageRepository(
                     timeStr = timeStr,
                     attempts = 0,
                     status = "WAITING_FOR_PEER_KEY",
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    replyToId = effectiveReply?.id.orEmpty(),
+                    replyToSender = effectiveReply?.sender.orEmpty(),
+                    replyToText = effectiveReply?.text.orEmpty(),
+                    forwardedFrom = effectiveForwardedFrom
                 )
                 val ids = chatDao.insertMessageAndOutbox(message, queuedOutbox)
                 messageId = ids.first

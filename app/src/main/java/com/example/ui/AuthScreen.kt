@@ -529,15 +529,16 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(vertical = 20.dp, horizontal = 24.dp),
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Animated HexShard Logo
-            AnimatedCrystalLogo(size = 130.dp)
+            AnimatedCrystalLogo(size = 104.dp)
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = "HexShard",
@@ -550,8 +551,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
             Text(
                 text = strings.authSubtitle,
                 fontSize = 13.sp,
-                color = HexTextSecondary,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                color = HexTextSecondary
             )
 
             // Warning banner if Supabase anon key is missing or not configured
@@ -587,7 +587,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             if (currentStep > 1) {
                 Row(
@@ -691,7 +691,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(22.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             // Username input
                             OutlinedTextField(
@@ -862,7 +862,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             // Action button
                             GradientButton(
@@ -889,7 +889,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(20.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             // Privacy badge footer
                             Row(

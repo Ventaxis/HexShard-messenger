@@ -106,6 +106,24 @@ open class ChatRepository(
     open suspend fun toggleChatArchive(chatId: Int): Boolean =
         conversationRepository.toggleChatArchive(chatId)
 
+    open suspend fun setChatStatus(chatId: Int, status: String) =
+        conversationRepository.setChatStatus(chatId, status)
+
+    open suspend fun markAllOnlineOffline() =
+        conversationRepository.markAllOnlineOffline()
+
+    open suspend fun markChatUnread(chatId: Int) =
+        conversationRepository.markChatUnread(chatId)
+
+    /**
+     * Full local history of one chat for the user-initiated text export.
+     * Unfiltered by hiddenForMe — the caller filters deleted-for-me rows.
+     */
+    open suspend fun getAllMessagesForChat(chatId: Int): List<MessageEntity> = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId()
+        if (uid.isBlank()) emptyList() else chatDao.getMessagesForChatForAccountList(chatId, uid)
+    }
+
     open suspend fun toggleMessageReaction(messageId: Int, reaction: String): Boolean =
         messageRepository.toggleMessageReaction(messageId, reaction)
 
@@ -179,6 +197,9 @@ open class ChatRepository(
     open suspend fun deleteMessage(messageId: Int) =
         messageRepository.deleteMessage(messageId)
 
+    open suspend fun hideMessageForMe(messageId: Int): Boolean =
+        messageRepository.hideMessageForMe(messageId)
+
     open suspend fun sendMessage(
         chatId: Int,
         sender: String,
@@ -192,7 +213,9 @@ open class ChatRepository(
         duration: Int? = null,
         recipientId: String,
         idempotencyKey: String = "",
-        personaId: String? = null
+        personaId: String? = null,
+        reply: com.example.util.MediaMessagePayload.ReplyRef? = null,
+        forwardedFrom: String = ""
     ): Long = messageRepository.sendMessage(
         chatId = chatId,
         sender = sender,
@@ -206,7 +229,9 @@ open class ChatRepository(
         duration = duration,
         recipientId = recipientId,
         idempotencyKey = idempotencyKey,
-        personaId = personaId
+        personaId = personaId,
+        reply = reply,
+        forwardedFrom = forwardedFrom
     )
 
     suspend fun uploadVoiceMessage(file: File, chatId: Int, idempotencyKey: String = "", recipientId: String): String? {

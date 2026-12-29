@@ -118,7 +118,13 @@ data class MessageEntity(
     val serverMessageId: String = "", // Server message UUID
     val signatureValid: Boolean = true, // ECDSA digital signature verification status
     val personaId: String? = null, // "VENTAXIS", "HEXAGON", or null for peer-to-peer chats
-    val serverSequence: Long = 0L // Canonical per-conversation server sequence counter
+    val serverSequence: Long = 0L, // Canonical per-conversation server sequence counter
+    val editedAt: Long = 0L, // Epoch millis of the last edit (0 = never edited)
+    val replyToId: String = "", // Server id / idempotency key of the replied message (inside E2EE)
+    val replyToSender: String = "", // "me" or the original sender id
+    val replyToText: String = "", // Preview of the replied message
+    val forwardedFrom: String = "", // Display attribution for forwarded messages
+    val hiddenForMe: Boolean = false // Local-only "delete for me": kept for sync, hidden from the UI
 )
 
 @Entity(
@@ -149,7 +155,13 @@ data class OutboxEntity(
     val lastAttemptAt: Long = 0L,
     val status: String = "pending", // "pending", "sending", "failed"
     val lastError: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // Mirror of the MessageEntity envelope metadata so the WAITING_FOR_PEER_KEY
+    // flush re-encrypts the exact same structured payload.
+    val replyToId: String = "",
+    val replyToSender: String = "",
+    val replyToText: String = "",
+    val forwardedFrom: String = ""
 )
 
 @Dao
@@ -269,6 +281,10 @@ interface ChatDao {
     @Query("UPDATE chats SET unreadCount = 0 WHERE id = :chatId AND accountId = :accountId")
     suspend fun clearUnreadCount(chatId: Int, accountId: String)
 
+    /** Explicit "mark as unread": raises an empty badge to 1 without touching messages. */
+    @Query("UPDATE chats SET unreadCount = CASE WHEN unreadCount = 0 THEN 1 ELSE unreadCount END WHERE id = :chatId AND accountId = :accountId")
+    suspend fun markChatUnread(chatId: Int, accountId: String)
+
     /**
      * Self-heal for chats created by older builds: attachment/outbox crypto keys
      * off recipientId, so a username stored there breaks media silently.
@@ -279,18 +295,24 @@ interface ChatDao {
     @Query("UPDATE chats SET status = 'offline' WHERE conversationType = 'DIRECT' AND status = 'online'")
     suspend fun resetStaleOnlineStatuses()
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp ASC")
+    @Query("UPDATE chats SET status = 'offline' WHERE conversationType = 'DIRECT' AND status = 'online' AND accountId = :accountId")
+    suspend fun resetStaleOnlineStatusesForAccount(accountId: String)
+
+    @Query("UPDATE chats SET status = :status WHERE id = :chatId AND accountId = :accountId")
+    suspend fun updateChatStatus(chatId: Int, status: String, accountId: String)
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND hiddenForMe = 0 ORDER BY timestamp ASC")
     fun getMessagesForChatForAccount(chatId: Int, accountId: String): Flow<List<MessageEntity>>
 
     // Keyset pagination (R3): newest page, older page before an anchor, and the
     // live visible window from the oldest loaded message to the newest.
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND hiddenForMe = 0 ORDER BY timestamp DESC, id DESC LIMIT :limit")
     suspend fun getLatestMessagesForChat(chatId: Int, accountId: String, limit: Int): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND (timestamp < :beforeTimestamp OR (timestamp = :beforeTimestamp AND id < :beforeId)) ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND hiddenForMe = 0 AND (timestamp < :beforeTimestamp OR (timestamp = :beforeTimestamp AND id < :beforeId)) ORDER BY timestamp DESC, id DESC LIMIT :limit")
     suspend fun getMessagesBefore(chatId: Int, accountId: String, beforeTimestamp: Long, beforeId: Int, limit: Int): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND (timestamp > :anchorTimestamp OR (timestamp = :anchorTimestamp AND id >= :anchorId)) ORDER BY timestamp ASC, id ASC")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId AND hiddenForMe = 0 AND (timestamp > :anchorTimestamp OR (timestamp = :anchorTimestamp AND id >= :anchorId)) ORDER BY timestamp ASC, id ASC")
     fun getMessagesFromAnchor(chatId: Int, accountId: String, anchorTimestamp: Long, anchorId: Int): Flow<List<MessageEntity>>
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND accountId = :accountId ORDER BY timestamp ASC")
@@ -332,6 +354,23 @@ interface ChatDao {
     @Query("UPDATE messages SET reactions = :reactions WHERE id = :messageId AND accountId = :accountId")
     suspend fun updateMessageReactions(messageId: Int, reactions: String, accountId: String)
 
+    /** Local-only "delete for me": the row stays for sync/heal but is filtered from every UI query. */
+    @Query("UPDATE messages SET hiddenForMe = 1 WHERE id = :messageId AND accountId = :accountId")
+    suspend fun hideMessageForMe(messageId: Int, accountId: String)
+
+    @Query("UPDATE messages SET editedAt = :editedAt WHERE id = :messageId AND accountId = :accountId")
+    suspend fun updateMessageEditedAt(messageId: Int, editedAt: Long, accountId: String)
+
+    @Query("UPDATE messages SET replyToId = :replyToId, replyToSender = :replyToSender, replyToText = :replyToText, forwardedFrom = :forwardedFrom WHERE id = :messageId AND accountId = :accountId")
+    suspend fun updateMessageEnvelopeMeta(
+        messageId: Int,
+        replyToId: String,
+        replyToSender: String,
+        replyToText: String,
+        forwardedFrom: String,
+        accountId: String
+    )
+
     @Query("UPDATE messages SET status = 'read' WHERE chatId = :chatId AND accountId = :accountId AND isMe = 0 AND status != 'read'")
     suspend fun markAllAsRead(chatId: Int, accountId: String)
 
@@ -372,7 +411,7 @@ interface ChatDao {
     @Query("UPDATE messages SET status = CASE WHEN isMe = 1 THEN :meStatus ELSE :otherStatus END WHERE chatId = :chatId AND accountId = :accountId AND status = 'key_rotated'")
     suspend fun acceptRotatedStatuses(chatId: Int, meStatus: String, otherStatus: String, accountId: String)
 
-    @Query("SELECT * FROM messages WHERE accountId = :accountId AND text LIKE '%' || :query || '%' AND text != '' ORDER BY timestamp DESC LIMIT 30")
+    @Query("SELECT * FROM messages WHERE accountId = :accountId AND text LIKE '%' || :query || '%' AND text != '' AND hiddenForMe = 0 ORDER BY timestamp DESC LIMIT 30")
     suspend fun searchMessages(query: String, accountId: String): List<MessageEntity>
 
     @Query("SELECT * FROM chats WHERE accountId = :accountId AND (name LIKE '%' || :query || '%' OR preview LIKE '%' || :query || '%') ORDER BY isPinned DESC, timestamp DESC LIMIT 20")
@@ -462,7 +501,7 @@ interface ChatDao {
     suspend fun backfillLegacyOutboxAccountId(targetAccountId: String): Int
 }
 
-@Database(entities = [ChatEntity::class, MessageEntity::class, OutboxEntity::class], version = 17, exportSchema = false)
+@Database(entities = [ChatEntity::class, MessageEntity::class, OutboxEntity::class], version = 18, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
 
@@ -612,6 +651,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE messages ADD COLUMN editedAt INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE messages ADD COLUMN replyToId TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE messages ADD COLUMN replyToSender TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE messages ADD COLUMN replyToText TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE messages ADD COLUMN forwardedFrom TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE messages ADD COLUMN hiddenForMe INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE outbox ADD COLUMN replyToId TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE outbox ADD COLUMN replyToSender TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE outbox ADD COLUMN replyToText TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE outbox ADD COLUMN forwardedFrom TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val factory = SQLCipherUtils.createSupportFactory(context)
@@ -633,7 +687,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_14_15,
                     MIGRATION_15_16,
-                    MIGRATION_16_17
+                    MIGRATION_16_17,
+                    MIGRATION_17_18
                 )
                 .build()
                 INSTANCE = instance

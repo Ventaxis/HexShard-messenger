@@ -115,4 +115,22 @@ class CallSignalingTest {
         val broadcast = config["broadcast"] as Map<*, *>
         assertEquals(false, broadcast["self"])
     }
+
+    @Test
+    fun typingPayloadRidesTheCallSignalKind() {
+        val payload = CallSignaling.typingPayload(fromUid = "uid1")
+
+        assertEquals(CallSignaling.KIND_TYPING, payload["kind"])
+        assertEquals("uid1", payload["fromUid"])
+        assertEquals("", payload["callId"])
+    }
+
+    @Test
+    fun presencePayloadRidesTheCallSignalKind() {
+        val payload = CallSignaling.presencePayload(fromUid = "uid1")
+
+        assertEquals(CallSignaling.KIND_PRESENCE, payload["kind"])
+        assertEquals("uid1", payload["fromUid"])
+        assertEquals("", payload["callId"])
+    }
 }
