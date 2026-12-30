@@ -737,11 +737,22 @@ object SecurePrefsManager {
 
     fun clear(context: Context) {
         try {
+            val prefs = getPrefs(context)
             val customKey = getCustomSupabaseAnonKey(context)
-            val editor = getPrefs(context).edit().clear()
+            // App lock is a device-level protection, not an account secret: a full
+            // prefs wipe must not silently strip the PIN / biometric preference.
+            val lockEnabled = prefs.getBoolean(KEY_APP_LOCK_ENABLED, false)
+            val lockSalt = prefs.getString(KEY_APP_LOCK_PIN_SALT, null)
+            val lockHash = prefs.getString(KEY_APP_LOCK_PIN_HASH, null)
+            val lockBiometric = prefs.getBoolean(KEY_APP_LOCK_BIOMETRIC, false)
+            val editor = prefs.edit().clear()
             if (!customKey.isNullOrBlank()) {
                 editor.putString("custom_supabase_anon_key", customKey)
             }
+            if (lockEnabled) editor.putBoolean(KEY_APP_LOCK_ENABLED, true)
+            if (lockSalt != null) editor.putString(KEY_APP_LOCK_PIN_SALT, lockSalt)
+            if (lockHash != null) editor.putString(KEY_APP_LOCK_PIN_HASH, lockHash)
+            if (lockBiometric) editor.putBoolean(KEY_APP_LOCK_BIOMETRIC, true)
             editor.commit()
         } catch (e: Exception) {
             Timber.w(e, "Error clearing encrypted preferences")

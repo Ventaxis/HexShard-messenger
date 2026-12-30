@@ -82,6 +82,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Screen-level palette aliases. Single source of truth is ui/theme/Color.kt;
@@ -181,7 +182,6 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
             val isWide = maxWidth > 640.dp
             
             val chats by viewModel.chats.collectAsStateWithLifecycle()
-            val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(chats) {
                 viewModel.refreshPeerAvatars(chats, context)
             }
@@ -768,7 +768,7 @@ fun SidebarPanel(
                             onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
-                            peerAvatarUrl = peerAvatars[chat.recipientId],
+                            peerAvatarUrl = peerAvatars[chat.recipientId].takeIf { chat.getConversationType() != ConversationType.GROUP },
                             isPeerBlocked = chat.moderationPeerIdOrNull()
                                 ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
                             moderationBusy = moderationBusy,
@@ -878,7 +878,7 @@ fun SidebarPanel(
                                 onArchive = { onToggleArchive(chat.id) },
                                 onDelete = { onDeleteChat(chat.id) },
                                 onDeleteConversation = onDeleteConversation,
-                                peerAvatarUrl = peerAvatars[chat.recipientId],
+                                peerAvatarUrl = peerAvatars[chat.recipientId].takeIf { chat.getConversationType() != ConversationType.GROUP },
                                 isPeerBlocked = chat.moderationPeerIdOrNull()
                                     ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
                                 moderationBusy = moderationBusy,
@@ -909,7 +909,7 @@ fun SidebarPanel(
                             onArchive = { onToggleArchive(chat.id) },
                             onDelete = { onDeleteChat(chat.id) },
                             onDeleteConversation = onDeleteConversation,
-                            peerAvatarUrl = peerAvatars[chat.recipientId],
+                            peerAvatarUrl = peerAvatars[chat.recipientId].takeIf { chat.getConversationType() != ConversationType.GROUP },
                             isPeerBlocked = chat.moderationPeerIdOrNull()
                                 ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
                             moderationBusy = moderationBusy,
@@ -965,12 +965,15 @@ fun ChatListItem(
     val draftCtx = androidx.compose.ui.platform.LocalContext.current
     val draftFlow = com.example.data.ChatDrafts.drafts.collectAsStateWithLifecycle().value
     // Cold start: the live map is empty until a chat is opened, so fall back to
-    // the persisted per-chat draft in encrypted prefs (cached per chat id).
-    val draftFallback = remember(chat.id) {
-        runCatching {
-            com.example.data.SecurePrefsManager.getPrefs(draftCtx).getString("chat_draft_${chat.id}", "")
-        }.getOrNull().orEmpty()
-    }
+    // the persisted per-account per-chat draft in encrypted prefs.
+    val draftAccountId = remember(draftCtx) { com.example.data.SecurePrefsManager.getUserId(draftCtx) }
+    // Not remember-cached: after a draft is sent/cleared the live map is empty
+    // again and the persisted value must be re-read (it is already "" by then),
+    // otherwise the row keeps showing a stale "Draft: ..." forever.
+    val draftFallback = runCatching {
+        com.example.data.SecurePrefsManager.getPrefs(draftCtx)
+            .getString("chat_draft_${draftAccountId}_${chat.id}", "")
+    }.getOrNull().orEmpty()
     val draftText = draftFlow[chat.id] ?: draftFallback
     val hasDraft = draftText.isNotBlank()
     val previewText = when {
@@ -1256,24 +1259,6 @@ fun ChatListItem(
                         onDeleteConversation(chat.id, "both")
                     },
                     leadingIcon = { Icon(Icons.Default.DeleteForever, null, tint = HexDanger) }
-                )
-                DropdownMenuItem(
-                    text = { Text(strings.clearMessages, color = HexDanger) },
-                    onClick = {
-                        expanded = false
-                        onDeleteConversation(chat.id, "clear")
-                    },
-                    leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = HexDanger) }
-                )
-            } else if (!isAiChat && !isSelfChat) {
-                // Regular chat: delete the chat or clear its messages.
-                DropdownMenuItem(
-                    text = { Text(strings.deleteChat, color = HexDanger) },
-                    onClick = {
-                        expanded = false
-                        onDelete()
-                    },
-                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = HexDanger) }
                 )
                 DropdownMenuItem(
                     text = { Text(strings.clearMessages, color = HexDanger) },
@@ -1582,6 +1567,10 @@ fun ChatArea(
     // Local plain-text chat export: ViewModel builds the transcript, the user
     // picks the destination file through the system document picker (SAF).
     var exportContent by remember { mutableStateOf<String?>(null) }
+    // The transcript is built asynchronously; if the chat was closed before it
+    // arrived, the SAF launcher is already unregistered and launch() would throw.
+    val chatAreaDisposed = remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { chatAreaDisposed.value = true } }
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
@@ -1605,6 +1594,13 @@ fun ChatArea(
     val isChatBlocked = canModerateChat && isPeerBlocked
     val displayName = if (isSelfChat) strings.savedMessages else if (isAiChat) selectedAiModel.displayName else chat.name
     val displayAva = if (isSelfChat) strings.savedMessagesInitials else if (isAiChat) (if (isHexagonActive) "HX" else "VX") else chat.ava
+    // Peer avatar URL shared by the header and the incoming message bubbles
+    // (initials remain the fallback while the URL is unknown).
+    val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
+    val peerAvatarUrl = if (
+        isSelfChat || isAiChat ||
+        chat.getConversationType() == ConversationType.GROUP
+    ) null else peerAvatars[chat.recipientId]
 
     // Reset one-shot moderation UI when the chat changes; blocked chats also drop
     // any in-progress reply/edit quote so the disabled input never looks active.
@@ -1833,11 +1829,9 @@ fun ChatArea(
                     // Compact Avatar
                     Box(modifier = Modifier.size(40.dp).clickable(enabled = !isSelfChat && !isAiChat, onClick = onOpenProfile)) {
         // Owner request: real avatar in the chat header (initials fallback).
-        val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
-        val headerAvatarUrl = peerAvatars[chat.recipientId]
-        if (headerAvatarUrl != null) {
+        if (peerAvatarUrl != null) {
             coil.compose.AsyncImage(
-                model = headerAvatarUrl,
+                model = peerAvatarUrl,
                 contentDescription = chat.name,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1964,6 +1958,7 @@ fun ChatArea(
                         onClick = {
                             showChatMenu = false
                             onExportChat(chat.id) { text ->
+                                if (chatAreaDisposed.value) return@onExportChat
                                 exportContent = text
                                 val safeName = chat.name
                                     .replace(Regex("[^\\p{L}\\p{N}._-]+"), "_")
@@ -2252,14 +2247,24 @@ fun ChatArea(
                             searchQuery = searchQuery,
                             isGroupedWithPrevious = isSameSenderAsPrev,
                             senderAva = chat.ava,
+                            peerAvatarUrl = peerAvatarUrl,
                             peerName = chat.name,
+                            allowReply = !isAiChat,
                             wideBubbles = isAiChat,
                             animateAppearance = searchQuery.isBlank() && msg.id == newestMessageId,
                             onDownloadVoice = onDownloadVoice,
                             onDownloadMedia = onDownloadMedia,
                             onRetry = { onRetryMessage(msg.id, msg.chatId, msg.text) },
-                            onReply = { replyingToMessage = it },
-                            onEdit = { editingMessage = it },
+                            onReply = {
+                                replyingToMessage = it
+                                // Reply and edit are mutually exclusive; both active
+                                // sent edit first and left the stale reply armed.
+                                editingMessage = null
+                            },
+                            onEdit = {
+                                editingMessage = it
+                                replyingToMessage = null
+                            },
                             onDelete = { messageToDelete = it },
                             onDeleteForMe = { onDeleteMessageForMe(it.id) },
                             onForward = { messageToForward = it },
@@ -2400,7 +2405,14 @@ fun ChatArea(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = replyingToMessage?.sender?.let { if (it == "me") strings.you else it }.orEmpty(),
+                            // Incoming rows carry the peer uid in `sender`; show the
+                            // human name instead of a raw uid in the reply bar.
+                            text = replyingToMessage?.let { msg ->
+                                when {
+                                    msg.isMe -> strings.you
+                                    else -> chat.name.ifBlank { displayName }
+                                }
+                            }.orEmpty(),
                             color = SpotifyGreen,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -2665,7 +2677,11 @@ fun MessageBubble(
     searchQuery: String = "",
     isGroupedWithPrevious: Boolean = false,
     senderAva: String = "",
+    peerAvatarUrl: String? = null,
     peerName: String = "",
+    // AI transcripts are plaintext rows without envelope support: replying there
+    // would silently drop the quote, so the action is hidden for AI chats.
+    allowReply: Boolean = true,
     // AI answers carry code blocks and tables; 280dp squeezed them into a
     // vertical sliver, so assistant chats get a wider bubble.
     wideBubbles: Boolean = false,
@@ -2758,23 +2774,33 @@ fun MessageBubble(
                 if (!isGroupedWithPrevious) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
                             .background(
                                 color = HexShardTealContainer,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = senderAva.ifBlank { message.sender.take(2).uppercase() },
-                            color = HexShardOnTealContainer,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        if (peerAvatarUrl != null) {
+                            coil.compose.AsyncImage(
+                                model = peerAvatarUrl,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                        } else {
+                            Text(
+                                text = senderAva.ifBlank { message.sender.take(2).uppercase() },
+                                color = HexShardOnTealContainer,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                 } else {
-                    Spacer(modifier = Modifier.width(34.dp))
+                    Spacer(modifier = Modifier.width(36.dp))
                 }
             }
 
@@ -2827,7 +2853,17 @@ fun MessageBubble(
                             )
                         }
                         if (message.replyToText.isNotBlank()) {
-                            val replyAuthor = if (message.replyToSender == "me") strings.you else peerName.ifBlank { message.replyToSender }
+                            // replyToSender is relative to the reply's author: "me" means
+                            // the replier quoted their own message; otherwise it is the
+                            // peer's uid. Resolve it from the reader's side so both
+                            // devices show the real author (previously the peer saw "You"
+                            // on every incoming quote of their own message).
+                            val replyAuthor = when {
+                                message.replyToSender == "me" ->
+                                    if (message.isMe) strings.you else peerName.ifBlank { message.sender }
+                                message.replyToSender.isNotBlank() && message.replyToSender == myUid -> strings.you
+                                else -> peerName.ifBlank { message.replyToSender }
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3005,14 +3041,16 @@ fun MessageBubble(
                     // Reply/copy/forward/edit on an undecryptable marker would copy or
                     // re-encrypt the placeholder text; only deletion makes sense there.
                     if (!undecryptable) {
-                        DropdownMenuItem(
-                            text = { Text(strings.reply) },
-                            onClick = {
-                                expanded = false
-                                onReply(message)
-                            },
-                            leadingIcon = { Icon(Icons.Default.Reply, null) }
-                        )
+                        if (allowReply) {
+                            DropdownMenuItem(
+                                text = { Text(strings.reply) },
+                                onClick = {
+                                    expanded = false
+                                    onReply(message)
+                                },
+                                leadingIcon = { Icon(Icons.Default.Reply, null) }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(strings.copy) },
                             onClick = {
@@ -3381,19 +3419,49 @@ fun InputBarLayout(
     // half-typed text. Editing mode (initialText non-empty) never overwrites drafts.
     val draftContext = androidx.compose.ui.platform.LocalContext.current
     val draftPrefs = remember(draftContext) { com.example.data.SecurePrefsManager.getPrefs(draftContext) }
-    val draftKey = "chat_draft_$chatId"
+    // Chat ids are local to an account, so the persisted key must carry the
+    // account id: otherwise a draft from account A could surface in account B's
+    // chat with the same local id after an account switch on one device.
+    val draftAccountId = remember(draftContext) { com.example.data.SecurePrefsManager.getUserId(draftContext) }
+    val draftKey = "chat_draft_${draftAccountId}_$chatId"
     var text by rememberSaveable(chatId) { mutableStateOf("") }
-    var wasEditing by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(chatId, initialText) {
         if (initialText.isNotEmpty()) {
             text = initialText
-            wasEditing = true
         } else {
-            // Leaving edit mode clears the input; otherwise restore the saved draft.
-            val restored = if (wasEditing) "" else (draftPrefs.getString(draftKey, "") ?: "")
+            // Restore the saved draft — also when leaving edit mode: editing
+            // never overwrites or drops the draft.
+            val restored = draftPrefs.getString(draftKey, "") ?: ""
             text = restored
-            wasEditing = false
             com.example.data.ChatDrafts.set(chatId, restored)
+        }
+    }
+    // Persist the draft off the keystroke path: EncryptedSharedPreferences
+    // encrypts on every put, which jankes typing in long drafts. The live
+    // in-memory mirror (chat list preview) updates immediately.
+    LaunchedEffect(chatId, text, initialText) {
+        if (initialText.isEmpty()) {
+            if (text.isBlank()) {
+                // Clearing must hit prefs immediately: the chat list falls back to
+                // prefs when the live map has no entry, and nothing would re-emit
+                // for the row to recompose.
+                draftPrefs.edit().remove(draftKey).apply()
+            } else {
+                delay(250)
+                draftPrefs.edit().putString(draftKey, text).apply()
+            }
+        }
+    }
+    // Flush the latest typing on dispose (switching chats / leaving the screen)
+    // so the 250ms debounce never drops the tail of a draft.
+    val latestDraftText by androidx.compose.runtime.rememberUpdatedState(text)
+    val latestInitialText by androidx.compose.runtime.rememberUpdatedState(initialText)
+    androidx.compose.runtime.DisposableEffect(chatId) {
+        onDispose {
+            if (latestInitialText.isEmpty()) {
+                if (latestDraftText.isBlank()) draftPrefs.edit().remove(draftKey).apply()
+                else draftPrefs.edit().putString(draftKey, latestDraftText).apply()
+            }
         }
     }
     val strings = LocalStrings.current
@@ -3665,7 +3733,6 @@ fun InputBarLayout(
                                             val updated = (text + emoji).take(500)
                                             text = updated
                                             if (initialText.isEmpty()) {
-                                                draftPrefs.edit().putString(draftKey, updated).apply()
                                                 com.example.data.ChatDrafts.set(chatId, updated)
                                             }
                                             onTyping()
@@ -3745,7 +3812,6 @@ fun InputBarLayout(
                                 val changed = newValue != text
                                 text = newValue
                                 if (initialText.isEmpty()) {
-                                    draftPrefs.edit().putString(draftKey, newValue).apply()
                                     com.example.data.ChatDrafts.set(chatId, newValue)
                                 }
                                 // Throttled upstream: fire a peer typing hint while text grows.

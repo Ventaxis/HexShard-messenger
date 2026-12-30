@@ -39,4 +39,15 @@ class ChatDraftsTest {
         ChatDrafts.clear(301)
         ChatDrafts.clear(302)
     }
+
+    @Test
+    fun clearAllDropsEveryDraftOnSignOut() {
+        ChatDrafts.set(401, "a")
+        ChatDrafts.set(402, "b")
+
+        ChatDrafts.clearAll()
+
+        assertNull(ChatDrafts.drafts.value[401])
+        assertNull(ChatDrafts.drafts.value[402])
+    }
 }

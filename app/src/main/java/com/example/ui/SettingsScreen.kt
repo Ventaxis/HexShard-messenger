@@ -858,7 +858,7 @@ fun SettingsScreen(
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        HexSwitch(
                             checked = notificationsEnabled,
                             onCheckedChange = { applyNotificationsToggle(it) }
                         )
@@ -881,7 +881,7 @@ fun SettingsScreen(
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        HexSwitch(
                             checked = inAppSoundsEnabled,
                             onCheckedChange = {
                                 inAppSoundsEnabled = it
@@ -1401,10 +1401,8 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
-                        // Logout wipes the session: also drop the local app lock/PIN.
-                        com.example.data.SecurePrefsManager.clearAppLock(context)
-                        appLockEnabled = false
-                        appLockBiometricEnabled = false
+                        // App lock is a device-level protection: the PIN survives
+                        // sign-out and keeps guarding the app on this phone.
                         onLogout()
                     }
                 ) {
@@ -1428,10 +1426,8 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
-                        // Account deletion must not leave a stale local PIN behind.
-                        com.example.data.SecurePrefsManager.clearAppLock(context)
-                        appLockEnabled = false
-                        appLockBiometricEnabled = false
+                        // The PIN is cleared only after the server confirms deletion
+                        // (ChatRepository.deleteAccount) — a failed attempt keeps it.
                         onDeleteAccount()
                     }
                 ) {
@@ -3134,7 +3130,7 @@ private fun SettingsToggleItem(
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        HexSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled

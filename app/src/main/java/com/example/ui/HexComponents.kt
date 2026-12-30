@@ -358,3 +358,44 @@ fun HexBadge(
         )
     }
 }
+
+/**
+ * Switch with explicit state colours. Material defaults paint the unchecked
+ * thumb with `outline`, which on our dark ramp is the same tone as the track —
+ * the control read as one grey blob. Here the unchecked thumb is a clearly
+ * visible secondary-tone dot on a darker track, and the checked state fills
+ * the track with the theme accent.
+ */
+@Composable
+fun HexSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalHexPalette.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = palette.onAccent,
+            checkedTrackColor = palette.accent,
+            checkedBorderColor = palette.accent,
+            checkedIconColor = palette.onAccent,
+            uncheckedThumbColor = palette.textSecondary,
+            uncheckedTrackColor = palette.surfaceHover,
+            uncheckedBorderColor = palette.textTertiary.copy(alpha = 0.45f),
+            uncheckedIconColor = palette.surfaceHover,
+            disabledCheckedThumbColor = palette.onAccent.copy(alpha = 0.7f),
+            disabledCheckedTrackColor = palette.accent.copy(alpha = 0.35f),
+            disabledCheckedBorderColor = palette.accent.copy(alpha = 0.25f),
+            disabledCheckedIconColor = palette.onAccent.copy(alpha = 0.7f),
+            disabledUncheckedThumbColor = palette.textTertiary.copy(alpha = 0.6f),
+            disabledUncheckedTrackColor = palette.surfaceElevated,
+            disabledUncheckedBorderColor = palette.borderSubtle,
+            disabledUncheckedIconColor = palette.surfaceElevated
+        )
+    )
+}

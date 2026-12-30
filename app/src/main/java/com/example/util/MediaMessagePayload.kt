@@ -102,8 +102,13 @@ object MediaMessagePayload {
         } catch (_: Exception) {
             return null
         }
-        val hasEnvelopeKeys = json.has("audioUrl") || json.has("type") ||
-            json.has("replyTo") || json.has("forwardedFrom")
+        // A bare "type" key is NOT enough: location messages are plain JSON with
+        // {"type":"location","latitude":…,"longitude":…} and must stay untouched.
+        // Every real envelope written by encode()/plaintextForOutgoing() carries
+        // either a media URL, a reply, a forward attribution, or a "text" field
+        // next to the "type" (legacy media envelope).
+        val hasEnvelopeKeys = json.has("audioUrl") || json.has("replyTo") ||
+            json.has("forwardedFrom") || (json.has("type") && json.has("text"))
         if (!hasEnvelopeKeys) return null
 
         val reply = json.optJSONObject("replyTo")

@@ -437,6 +437,8 @@ open class ChatRepository(
 
     suspend fun logout(context: Context) {
         stopRealtimeSync()
+        // The signaling socket must not keep announcing the old uid as online.
+        com.example.calls.CallSignalingManager.stop()
         // Detach this device's push token from the account while the session is
         // still valid, then revoke server-side; local sign-out is unconditional
         // even if offline.
@@ -444,11 +446,15 @@ open class ChatRepository(
         com.example.network.supabase.SupabaseAuthService.revokeCurrentSession(context)
         userRepository.clearCache()
         com.example.network.supabase.SessionManager.clearSessionHard(context)
+        // The in-memory draft mirror is keyed by local chat id: drop it so a
+        // draft from this account never shows up for the next account on the device.
+        com.example.data.ChatDrafts.clearAll()
         refreshAccount()
     }
 
     suspend fun deleteAccount(context: Context): com.example.network.supabase.DeleteAccountResult {
         stopRealtimeSync()
+        com.example.calls.CallSignalingManager.stop()
         val currentAccount = getCurrentUserId()
         val result = com.example.network.supabase.SupabaseAuthService.deleteAccount(context)
         if (result is com.example.network.supabase.DeleteAccountResult.Success) {
@@ -462,6 +468,10 @@ open class ChatRepository(
                 chatDao.clearAllChatsForAccount(currentAccount)
                 chatDao.clearAllMessagesForAccount(currentAccount)
                 chatDao.clearAllOutboxForAccount(currentAccount)
+                com.example.data.ChatDrafts.clearAll()
+                // Account deletion must not leave a stale local PIN behind; done
+                // here so a failed server deletion keeps the lock intact.
+                com.example.data.SecurePrefsManager.clearAppLock(context)
                 com.example.data.repository.AttachmentRepository.clearCacheForAccount(context, currentAccount)
             }
             refreshAccount()

@@ -116,8 +116,14 @@ class ChatViewModel @Inject constructor(
     private val _mediaUploads = MutableStateFlow(0)
     val mediaUploads: StateFlow<Int> = _mediaUploads.asStateFlow()
 
-    private val _typingChatId = MutableStateFlow<Int?>(null)
-    val typingChatId: StateFlow<Int?> = _typingChatId.asStateFlow()
+    // Peer typing hints and AI "thinking" are tracked separately: an AI reply in
+    // one chat must not overwrite or prematurely clear a peer's typing indicator
+    // in another (and vice versa).
+    private val _peerTypingChatId = MutableStateFlow<Int?>(null)
+    private val _aiTypingChatId = MutableStateFlow<Int?>(null)
+    val typingChatId: StateFlow<Int?> =
+        kotlinx.coroutines.flow.combine(_peerTypingChatId, _aiTypingChatId) { peer, ai -> peer ?: ai }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Single source of truth for dark/light is ThemeManager (persisted, shared with Settings).
     val isDarkTheme: StateFlow<Boolean> = com.example.ui.theme.ThemeManager.state
@@ -186,7 +192,11 @@ class ChatViewModel @Inject constructor(
 
     fun refreshPeerAvatars(chats: List<ChatEntity>, appContext: android.content.Context) {
         viewModelScope.launch {
-            for (chat in chats.filter { !it.isSavedMessages && !it.isAiAssistant && it.recipientId.isNotBlank() }) {
+            for (chat in chats.filter {
+                !it.isSavedMessages && !it.isAiAssistant &&
+                    it.getConversationType() != ConversationType.GROUP &&
+                    it.recipientId.isNotBlank()
+            }) {
                 val peerId = chat.recipientId
                 if (com.example.data.PeerAvatarStore.get(peerId) != null) continue
                 if (peerId in avatarRefreshResolvedEmpty) continue
@@ -214,7 +224,9 @@ class ChatViewModel @Inject constructor(
     }
 
     fun openPeerProfile(chat: ChatEntity) {
-        if (chat.isSavedMessages || chat.isAiAssistant) return
+        // Groups have no single peer profile (recipientId is just the first member).
+        if (chat.isSavedMessages || chat.isAiAssistant ||
+            chat.getConversationType() == ConversationType.GROUP) return
         _peerBlocked.value = null
         viewModelScope.launch {
             val peerId = chat.recipientId.ifBlank { chat.name }
@@ -605,11 +617,11 @@ class ChatViewModel @Inject constructor(
                 try {
                     val chat = repository.getChatByRecipientId(ev.fromUid) ?: return@collect
                     if (chat.isSavedMessages || chat.isAiAssistant) return@collect
-                    _typingChatId.value = chat.id
+                    _peerTypingChatId.value = chat.id
                     peerTypingClearJob?.cancel()
                     peerTypingClearJob = viewModelScope.launch {
                         kotlinx.coroutines.delay(4000L)
-                        if (_typingChatId.value == chat.id) _typingChatId.value = null
+                        if (_peerTypingChatId.value == chat.id) _peerTypingChatId.value = null
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -676,6 +688,15 @@ class ChatViewModel @Inject constructor(
     }
 
     fun onAccountChanged() {
+        // Account switch / sign-out: drop ephemeral typing/presence state from
+        // the previous account and cancel its timers.
+        typingThrottle.clear()
+        peerTypingClearJob?.cancel()
+        peerTypingClearJob = null
+        _peerTypingChatId.value = null
+        _aiTypingChatId.value = null
+        peerOfflineJobs.values.forEach { it.cancel() }
+        peerOfflineJobs.clear()
         repository.refreshAccount()
         viewModelScope.launch {
             repository.populateInitialDataIfNeeded()
@@ -1553,7 +1574,10 @@ class ChatViewModel @Inject constructor(
                     val edited = if (m.editedAt > 0L) " (edited)" else ""
                     val forwarded = if (m.forwardedFrom.isNotBlank()) " [forwarded: ${m.forwardedFrom}]" else ""
                     val reply = if (m.replyToText.isNotBlank()) " ↪ ${m.replyToText.take(60)}" else ""
-                    sb.appendLine("[${com.example.util.MessageTime.normalize(m.time)}] $who$edited$forwarded$reply: ${m.text}")
+                    val body = if (com.example.util.TextSanitizer.looksLikeCiphertext(m.text)) {
+                        if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "Повреждённое сообщение" else "Corrupted message"
+                    } else m.text
+                    sb.appendLine("[${com.example.util.MessageTime.normalize(m.time)}] $who$edited$forwarded$reply: $body")
                 }
                 onReady(sb.toString())
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1622,10 +1646,14 @@ class ChatViewModel @Inject constructor(
                 val idempotencyKey = generateIdempotencyKey()
                 val targetRecipient = cryptoPeerUid(targetChat)
                 // Attribution: forwarded copies carry the original author's display
-                // name (the peer's chat name for incoming, "You/Вы" for own messages).
+                // name. Own messages use the profile name (never the sender-relative
+                // "you", which the recipient would read as themselves).
                 val originChat = repository.getChatById(message.chatId)
                 val forwardedFrom = if (message.isMe) {
-                    if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "вас" else "you"
+                    val ctx = applicationContext()
+                    com.example.data.SecurePrefsManager.getDisplayName(ctx).trim()
+                        .ifBlank { com.example.data.SecurePrefsManager.getUsername(ctx).trim() }
+                        .ifBlank { if (LocalizationManager.currentLanguage.value == AppLanguage.RUSSIAN) "Вы" else "You" }
                 } else {
                     originChat?.name?.takeIf { it.isNotBlank() } ?: message.sender
                 }
@@ -1722,7 +1750,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             delay(150)
             repository.updateMessageStatus(originalMsgId, "read")
-            _typingChatId.value = chatId
+            _aiTypingChatId.value = chatId
 
             val modelOption = _selectedAiModel.value
             val activePersonaId = modelOption.personaId
@@ -1825,7 +1853,7 @@ class ChatViewModel @Inject constructor(
                 timber.log.Timber.e(e, "Error during handleAiReply")
                 _aiErrorState.value = AiUiError.Custom(e.message ?: "Failed to process AI response")
             } finally {
-                _typingChatId.value = null
+                if (_aiTypingChatId.value == chatId) _aiTypingChatId.value = null
             }
         }
     }

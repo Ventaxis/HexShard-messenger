@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,8 +75,10 @@ fun AppLockScreen(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
-    var failedAttempts by remember { mutableIntStateOf(0) }
-    var lockoutUntil by remember { mutableLongStateOf(0L) }
+    // Survive Activity recreation (rotation, theme switch): otherwise a rotation
+    // resets the failed-attempt counter and the 30s lockout allows instant PIN brute force.
+    var failedAttempts by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var lockoutUntil by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var biometricRunning by remember { mutableStateOf(false) }
 

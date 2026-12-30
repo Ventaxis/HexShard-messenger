@@ -96,6 +96,15 @@ class MessagePayloadTest {
     }
 
     @Test
+    fun `location json is not mistaken for an envelope`() {
+        // LocationPayload.toJson() shape: type alone must not trigger envelope
+        // parsing, or the receiver loses the coordinates.
+        val location = """{"version":1,"type":"location","latitude":55.7558,"longitude":37.6173}"""
+
+        assertNull(MediaMessagePayload.parse(location, "location"))
+    }
+
+    @Test
     fun `forwarded only message encodes without audio url`() {
         val encoded = MediaMessagePayload.plaintextForOutgoing(
             text = "forwarded body", audioUrl = null, type = "text", duration = null,

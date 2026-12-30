@@ -122,11 +122,59 @@ object CallSignalingManager {
             }
         }.toSet()
 
+        // Drop topics for peers that left the watch list: leave the channel so we
+        // stop heartbeating presence/typing to them.
+        val removedTopics = _joinedTopics.value - desiredTopics
+        if (removedTopics.isNotEmpty()) {
+            _joinedTopics.value = _joinedTopics.value - removedTopics
+            val socket = webSocket
+            for (topic in removedTopics) {
+                try {
+                    val ref = refCounter.incrementAndGet().toString()
+                    socket?.send(JSONObject().apply {
+                        put("topic", topic)
+                        put("event", "phx_leave")
+                        put("payload", JSONObject())
+                        put("ref", ref)
+                    }.toString())
+                } catch (_: Exception) {
+                    // Best-effort leave.
+                }
+            }
+        }
+
         val ws = webSocket
         if (ws == null) {
             ensureConnection()
         } else {
             joinMissingTopics()
+        }
+    }
+
+    /**
+     * Tears the signaling socket down on sign-out / account deletion: stops the
+     * heartbeat and reconnect loop, closes the WebSocket and forgets the old
+     * identity and topics so no presence/typing leaks to former contacts.
+     */
+    fun stop() {
+        synchronized(this) {
+            connectionGeneration++
+            reconnectJob?.cancel()
+            reconnectJob = null
+            heartbeatJob?.cancel()
+            heartbeatJob = null
+            pendingJoins.clear()
+            desiredTopics = emptySet()
+            _joinedTopics.value = emptySet()
+            myUid = ""
+            reconnectAttempts = 0
+            val ws = webSocket
+            webSocket = null
+            try {
+                ws?.close(1000, "Sign-out")
+            } catch (_: Exception) {
+                // Already closed.
+            }
         }
     }
 
