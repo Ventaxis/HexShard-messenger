@@ -1,11 +1,11 @@
 {
   "project": "HexShard Messenger",
-  "version": "2.0.0",
-  "versionCode": 48,
-  "releaseTag": "v2.0.0",
+  "version": "2.0.1",
+  "versionCode": 49,
+  "releaseTag": "v2.0.1",
   "date": "2026-12-30",
   "branch": "main-fixed",
-  "commit": "667b834",
+  "commit": "0685932",
   "platform": {
     "client": "Android 12+ (minSdk 31, targetSdk 36), Kotlin 2.2.10, Jetpack Compose Material 3, single Activity, manual Dagger AppComponent",
     "localStorage": "Room database v18 + SQLCipher (sqlcipher-android 4.22.0, AES-256) + EncryptedSharedPreferences",
