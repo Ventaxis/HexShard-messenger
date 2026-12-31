@@ -50,10 +50,23 @@ class ConversationDeletionTest {
     }
 
     @Test
-    fun `empty AI chat remains deleted after restart`() {
+    fun `AI chat delete marker is ignored after restart`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val conversationId = "ai_owner"
         assertFalse(SecurePrefsManager.isConversationDeleted(context, "owner", conversationId))
+        SecurePrefsManager.setConversationDeleteMarker(context, "owner", conversationId, 0)
+        // A legacy marker for a system chat must never hide the AI assistant.
+        assertFalse(SecurePrefsManager.isConversationDeleted(context, "owner", conversationId))
+        SecurePrefsManager.setConversationDeleteMarker(context, "owner", conversationId, 5)
+        SecurePrefsManager.setConversationDeleteMarker(context, "owner", conversationId, 3)
+        assertFalse(SecurePrefsManager.isConversationDeleted(context, "owner", conversationId))
+        assertTrue(SecurePrefsManager.getConversationDeleteMarker(context, "owner", conversationId) == 0L)
+    }
+
+    @Test
+    fun `regular chat delete marker still persists and takes max`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val conversationId = "direct_peer_owner"
         SecurePrefsManager.setConversationDeleteMarker(context, "owner", conversationId, 0)
         assertTrue(SecurePrefsManager.isConversationDeleted(context, "owner", conversationId))
         SecurePrefsManager.setConversationDeleteMarker(context, "owner", conversationId, 5)

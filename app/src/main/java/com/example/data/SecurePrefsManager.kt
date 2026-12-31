@@ -702,6 +702,12 @@ object SecurePrefsManager {
         val cleanAcc = accountId.trim()
         val cleanConv = conversationId.trim()
         if (cleanAcc.isBlank() || cleanConv.isBlank()) return
+        // System conversations (AI assistant / Saved Messages) are not deletable:
+        // drop any legacy marker instead of writing a new one.
+        if (cleanConv.startsWith("ai_") || cleanConv.startsWith("self_")) {
+            getPrefs(context).edit().remove("conv_del_${cleanAcc}_${cleanConv}").apply()
+            return
+        }
         val key = "conv_del_${cleanAcc}_${cleanConv}"
         val previous = getPrefs(context).getLong(key, 0L)
         getPrefs(context).edit().putLong(key, maxOf(previous, maxSequence)).apply()
