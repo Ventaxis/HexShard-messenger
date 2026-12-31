@@ -190,14 +190,16 @@ export function stripThink(text: string): string {
  * other models on the same key.
  *   - 429 resale_multi_ip_detected — the gateway saw the key from too many IPs
  *   - 401 / invalid_api_key — the key itself is rejected
+ *   - 403 — any policy/key rejection except token_model_not_allowed, which is
+ *     per-model (the next model in the chain may still answer)
  * Per-model rejections (404 model_not_found, 403 token_model_not_allowed) are
- * NOT key-level: the next model in the chain may still answer.
+ * NOT key-level.
  */
 export function isProviderBlocked(status: number, body: string): boolean {
   const b = String(body ?? "").toLowerCase();
   if (status === 401) return true;
   if (status === 429 && (b.includes("resale_multi_ip_detected") || b.includes("multi_ip") || b.includes("шеринг"))) return true;
-  if (status === 403 && (b.includes("invalid_api_key") || b.includes("invalid api key"))) return true;
+  if (status === 403) return !b.includes("token_model_not_allowed");
   return false;
 }
 
