@@ -11,7 +11,7 @@ Deno.env.set("SUPABASE_URL", "https://stub.supabase.co");
 Deno.env.set("SUPABASE_ANON_KEY", "stub-anon-key");
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "stub-service-key");
 
-const { handler, stripThink, shouldSearch, sanitizeOverrides, applyOverrides, resolveChatUrl, resolveApiKey, resolveModelChain } =
+const { handler, stripThink, shouldSearch, sanitizeOverrides, applyOverrides, resolveChatUrl, resolveApiKey, resolveModelChain, resolveGroqFallbackProvider, isProviderBlocked } =
   await import("../ai-assistant/index.ts");
 
 const groqCalls: string[] = [];
@@ -477,4 +477,121 @@ Deno.test("custom provider: non-Groq key is accepted and reasoning_effort is not
     if (prevModels !== undefined) Deno.env.set("AI_MODELS_HEXAGON", prevModels); else Deno.env.delete("AI_MODELS_HEXAGON");
     restoreFetch();
   }
+});
+
+// --- Provider fallback: a gateway that blocks its key must not strip the AI of answers ---
+
+/** Stub where custom gateway calls are recorded and answered by `gatewayResponse`; Groq always answers 200. */
+function installGatewayFallbackStub(calls: string[], gatewayResponse: () => Response): void {
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/auth/v1/user")) {
+      const headers = init?.headers;
+      let bearer = "";
+      if (headers instanceof Headers) {
+        bearer = headers.get("authorization") ?? "";
+      } else if (headers && typeof headers === "object") {
+        bearer = (headers as Record<string, string>)["Authorization"] ??
+          (headers as Record<string, string>)["authorization"] ?? "";
+      }
+      const uid = bearer.replace(/^Bearer\s+/i, "").trim() || "anon";
+      return Promise.resolve(new Response(JSON.stringify({ id: `user-${uid}`, aud: "authenticated" }), { status: 200 }));
+    }
+    let model = "";
+    try { model = String(JSON.parse(String(init?.body ?? "{}"))?.model ?? ""); } catch (_e) { /* ignore */ }
+    if (url.includes("gateway.example")) {
+      calls.push("gateway:" + model);
+      return Promise.resolve(gatewayResponse());
+    }
+    if (url.includes("api.groq.com")) {
+      calls.push("groq:" + model);
+      return Promise.resolve(new Response(
+        JSON.stringify({ choices: [{ message: { content: "Ответ от Groq" } }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ));
+    }
+    // Supabase REST (quota / rate_limits): best-effort paths bail out safely on 500.
+    return Promise.resolve(new Response("stub: service unavailable", { status: 500 }));
+  }) as typeof fetch;
+}
+
+function withGatewayEnv(run: () => Promise<void>, modelsEnv = "gw-model-a,gw-model-b"): Promise<void> {
+  const prevUrl = Deno.env.get("AI_CHAT_URL");
+  const prevKey = Deno.env.get("AI_API_KEY");
+  const prevModels = Deno.env.get("AI_MODELS_HEXAGON");
+  return (async () => {
+    try {
+      Deno.env.set("AI_CHAT_URL", "https://gateway.example/v1");
+      Deno.env.set("AI_API_KEY", "gw-key");
+      Deno.env.set("AI_MODELS_HEXAGON", modelsEnv);
+      await run();
+    } finally {
+      if (prevUrl !== undefined) Deno.env.set("AI_CHAT_URL", prevUrl); else Deno.env.delete("AI_CHAT_URL");
+      if (prevKey !== undefined) Deno.env.set("AI_API_KEY", prevKey); else Deno.env.delete("AI_API_KEY");
+      if (prevModels !== undefined) Deno.env.set("AI_MODELS_HEXAGON", prevModels); else Deno.env.delete("AI_MODELS_HEXAGON");
+      restoreFetch();
+    }
+  })();
+}
+
+Deno.test("gateway model_not_found is rescued by the Groq fallback chain", async () => {
+  const calls: string[] = [];
+  installGatewayFallbackStub(calls, () =>
+    new Response(JSON.stringify({ error: { code: "model_not_found", message: "no such model" } }), { status: 404 }));
+  await withGatewayEnv(async () => {
+    const res = await handler(aiRequest("hexagon", "tok-gw-fallback"));
+    assertEquals(res.status, 200, "the user must still get an answer");
+    const json = await res.json();
+    assertEquals(json.reply, "Ответ от Groq");
+    assertEquals(json.model, "qwen/qwen3.8-27b", "the Groq fallback model answered");
+    assertEquals(calls, ["gateway:gw-model-a", "gateway:gw-model-b", "groq:qwen/qwen3.8-27b"],
+      "every gateway model fails per-model, then the Groq fallback answers");
+  });
+});
+
+Deno.test("gateway key-level IP block skips the rest of the gateway chain and uses Groq", async () => {
+  const calls: string[] = [];
+  installGatewayFallbackStub(calls, () =>
+    new Response(JSON.stringify({
+      error: {
+        message: "Обнаружено одновременное использование ключа с 4 различных IP-адресов за 10 минут",
+        type: "rate_limit_error",
+        code: "resale_multi_ip_detected",
+        do_not_auto_retry: true,
+      },
+    }), { status: 429 }));
+  await withGatewayEnv(async () => {
+    const res = await handler(aiRequest("hexagon", "tok-gw-blocked"));
+    assertEquals(res.status, 200);
+    const json = await res.json();
+    assertEquals(json.reply, "Ответ от Groq");
+    assertEquals(calls, ["gateway:gw-model-a", "groq:qwen/qwen3.8-27b"],
+      "after a key-level block the second gateway model is NOT tried");
+  });
+});
+
+Deno.test("Groq fallback is only offered when a custom provider is configured", () => {
+  const prevUrl = Deno.env.get("AI_CHAT_URL");
+  const prevKey = Deno.env.get("AI_API_KEY");
+  try {
+    Deno.env.delete("AI_CHAT_URL");
+    Deno.env.delete("AI_API_KEY");
+    assertEquals(resolveGroqFallbackProvider(), null, "default provider already IS Groq");
+    Deno.env.set("AI_CHAT_URL", "https://gateway.example/v1");
+    Deno.env.set("AI_API_KEY", "gw-key");
+    const fallback = resolveGroqFallbackProvider();
+    assertEquals(fallback?.chatUrl, "https://api.groq.com/openai/v1/chat/completions");
+    assertEquals(fallback?.id, "groq");
+  } finally {
+    if (prevUrl !== undefined) Deno.env.set("AI_CHAT_URL", prevUrl); else Deno.env.delete("AI_CHAT_URL");
+    if (prevKey !== undefined) Deno.env.set("AI_API_KEY", prevKey); else Deno.env.delete("AI_API_KEY");
+  }
+});
+
+Deno.test("isProviderBlocked recognises key-level rejections only", () => {
+  assertEquals(isProviderBlocked(429, '{"error":{"code":"resale_multi_ip_detected"}}'), true);
+  assertEquals(isProviderBlocked(401, "unauthorized"), true);
+  assertEquals(isProviderBlocked(429, '{"error":{"code":"rate_limit_exceeded"}}'), false, "plain rate limit is per-model, keep trying the chain");
+  assertEquals(isProviderBlocked(404, '{"error":{"code":"model_not_found"}}'), false);
+  assertEquals(isProviderBlocked(403, '{"error":{"code":"token_model_not_allowed"}}'), false);
 });

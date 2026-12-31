@@ -36,6 +36,36 @@ export function isGroqEndpoint(url: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Provider endpoints: the configured provider (AI_CHAT_URL / AI_API_KEY) and
+// the Groq backup used when that provider rejects the request at key level.
+// ---------------------------------------------------------------------------
+
+export interface ProviderEndpoint {
+  id: "primary" | "groq";
+  chatUrl: string;
+  apiKey: string;
+}
+
+/** The provider explicitly configured through AI_CHAT_URL / AI_API_KEY (Groq by default). */
+export function resolvePrimaryProvider(): ProviderEndpoint {
+  return { id: "primary", chatUrl: resolveChatUrl(), apiKey: resolveApiKey() };
+}
+
+/**
+ * Groq fallback for a third-party gateway (AI_CHAT_URL / AI_API_KEY set to
+ * something other than Groq): a gateway rate-limit or key rejection must never
+ * leave the user without an answer while the Groq key is healthy.
+ * Absent when the primary already IS Groq or no separate Groq key exists.
+ */
+export function resolveGroqFallbackProvider(): ProviderEndpoint | null {
+  const primary = resolvePrimaryProvider();
+  if (isGroqEndpoint(primary.chatUrl)) return null;
+  const key = (Deno.env.get("GROQ_API_KEY") ?? "").trim();
+  if (!key || key === primary.apiKey) return null;
+  return { id: "groq", chatUrl: DEFAULT_AI_CHAT_URL, apiKey: key };
+}
+
+// ---------------------------------------------------------------------------
 // Model routing: per-persona parameters with a fallback chain (primary first).
 // Temperature 2.0 previously flattened both personas into a bland average AND
 // produced garbage tokens like <bf4> — creative writing needs ~0.7 here.
@@ -136,6 +166,17 @@ export const DEFAULT_MODEL_CHAINS: Record<string, ModelSpec[]> = {
       reasoning_levels: ["low", "high"],
     },
   ],
+};
+
+/**
+ * Groq models for the fallback chain. Only models present in the live Groq
+ * catalogue are listed. Groq retired its vision models, so the vision fallback
+ * is empty: image turns degrade to the text-only retry pass on Groq instead.
+ */
+export const GROQ_FALLBACK_CHAINS: Record<string, ModelSpec[]> = {
+  ventaxis: DEFAULT_MODEL_CHAINS.ventaxis,
+  hexagon: DEFAULT_MODEL_CHAINS.hexagon,
+  vision: [],
 };
 
 /**

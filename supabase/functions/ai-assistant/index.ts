@@ -15,14 +15,19 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   applyOverrides,
   defaultReasoningLevels,
+  GROQ_FALLBACK_CHAINS,
   isGroqEndpoint,
   MAX_EXTRA_INSTRUCTIONS,
   normalizeLevels,
   resolveApiKey,
   resolveChatUrl,
+  resolveGroqFallbackProvider,
   resolveModelChain,
+  resolvePrimaryProvider,
   sanitizeOverrides,
   type CapabilitiesMap,
+  type ModelSpec,
+  type ProviderEndpoint,
 } from "../_shared/ai-provider.ts";
 
 // Re-exported for unit tests and callers that imported them from this module.
@@ -32,7 +37,9 @@ export {
   MAX_EXTRA_INSTRUCTIONS,
   resolveApiKey,
   resolveChatUrl,
+  resolveGroqFallbackProvider,
   resolveModelChain,
+  resolvePrimaryProvider,
   sanitizeOverrides,
 } from "../_shared/ai-provider.ts";
 
@@ -174,7 +181,24 @@ export function shouldSearch(text: string): boolean {
  * <think>…</think>. The chat is for humans — strip every block and trim.
  */
 export function stripThink(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  return text.replace(/<think[\s\S]*?<\/think>/gi, "").trim();
+}
+
+/**
+ * Key-level upstream rejection: the rest of that provider's model chain cannot
+ * succeed, so the handler switches to the next provider instead of retrying
+ * other models on the same key.
+ *   - 429 resale_multi_ip_detected — the gateway saw the key from too many IPs
+ *   - 401 / invalid_api_key — the key itself is rejected
+ * Per-model rejections (404 model_not_found, 403 token_model_not_allowed) are
+ * NOT key-level: the next model in the chain may still answer.
+ */
+export function isProviderBlocked(status: number, body: string): boolean {
+  const b = String(body ?? "").toLowerCase();
+  if (status === 401) return true;
+  if (status === 429 && (b.includes("resale_multi_ip_detected") || b.includes("multi_ip") || b.includes("шеринг"))) return true;
+  if (status === 403 && (b.includes("invalid_api_key") || b.includes("invalid api key"))) return true;
+  return false;
 }
 
 async function tavilySearch(query: string): Promise<string | null> {
@@ -483,7 +507,21 @@ ${overrides.extraInstructions}`
       webContext = await tavilySearch(lastUserText);
     }
 
-    const chain = hasImage ? resolveModelChain("vision") : resolveModelChain(canonicalPersona);
+    // Provider plan: the configured provider chain first, then the Groq backup
+    // (only when a different provider is configured and a Groq key exists). A
+    // gateway that blocks its key (e.g. 429 resale_multi_ip_detected) or cannot
+    // route its models must never leave the user without an answer while Groq
+    // is healthy.
+    const primaryProvider = resolvePrimaryProvider();
+    const groqFallback = resolveGroqFallbackProvider();
+    const buildAttempts = (kind: string): { provider: ProviderEndpoint; spec: ModelSpec }[] => {
+      const out: { provider: ProviderEndpoint; spec: ModelSpec }[] = [];
+      for (const spec of resolveModelChain(kind)) out.push({ provider: primaryProvider, spec });
+      if (groqFallback) {
+        for (const spec of GROQ_FALLBACK_CHAINS[kind] ?? []) out.push({ provider: groqFallback, spec });
+      }
+      return out;
+    };
     // Per-model reasoning levels: probed capabilities override the static defaults.
     const capsMap: CapabilitiesMap = overrides.reasoningEffort ? await loadModelLevelsForOverrides() : {};
     const explicitReasoning = explicitReasoningEnv();
@@ -492,57 +530,72 @@ ${overrides.extraInstructions}`
       ? "\n\n(Analysis of the attached image is temporarily unavailable; answering the text part.)"
       : "";
 
-    // Invoke the configured provider with the model fallback chain
     let reply: string | null = null;
     let usedModel = "";
     let lastUpstreamStatus = 0;
     const attemptedModels: string[] = [];
-    for (const spec of chain) {
-      try {
-        attemptedModels.push(spec.model);
-        const capsForModel = capsMap[spec.model]?.reasoning_levels;
-        const tuned = applyOverrides(spec, overrides, capsForModel);
-        const reqBody: any = {
-          model: tuned.model,
-          messages: groqMessages,
-          max_completion_tokens: tuned.max_completion_tokens,
-          temperature: tuned.temperature,
-          top_p: tuned.top_p,
-          stop: null,
-        };
-        const allowReasoning = explicitReasoning ??
-          (isGroqEndpoint(chatUrl) || (capsForModel !== undefined && capsForModel.length > 0));
-        if (allowReasoning && tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
-        const res = await fetch(chatUrl, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(reqBody),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!res.ok) {
-          lastUpstreamStatus = res.status;
-          const upstreamBody = await res.text();
-          console.error(`[AI upstream] ${spec.model} HTTP ${res.status}: ${upstreamBody.slice(0, 500)}`);
-          continue; // try next model in chain
+    // Providers whose key was rejected at key level during this request: their
+    // remaining models (and the text-only retry on them) are skipped.
+    const blockedProviders = new Set<string>();
+
+    const callAttempts = async (
+      attempts: { provider: ProviderEndpoint; spec: ModelSpec }[],
+      messages: any[],
+      textOnly: boolean,
+    ): Promise<void> => {
+      for (const { provider, spec } of attempts) {
+        if (reply) return;
+        if (blockedProviders.has(provider.id)) continue;
+        attemptedModels.push(textOnly ? `${spec.model} (text-only retry)` : spec.model);
+        try {
+          const capsForModel = capsMap[spec.model]?.reasoning_levels;
+          const tuned = applyOverrides(spec, overrides, capsForModel);
+          const reqBody: any = {
+            model: tuned.model,
+            messages,
+            max_completion_tokens: tuned.max_completion_tokens,
+            temperature: tuned.temperature,
+            top_p: tuned.top_p,
+            stop: null,
+          };
+          const allowReasoning = explicitReasoning ??
+            (isGroqEndpoint(provider.chatUrl) || (capsForModel !== undefined && capsForModel.length > 0));
+          if (allowReasoning && tuned.reasoning_effort) reqBody.reasoning_effort = tuned.reasoning_effort;
+          const res = await fetch(provider.chatUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${provider.apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(reqBody),
+            signal: AbortSignal.timeout(20000),
+          });
+          if (!res.ok) {
+            lastUpstreamStatus = res.status;
+            const upstreamBody = await res.text();
+            console.error(`[AI upstream] ${spec.model} HTTP ${res.status}: ${upstreamBody.slice(0, 500)}`);
+            if (isProviderBlocked(res.status, upstreamBody)) blockedProviders.add(provider.id);
+            continue; // try next model in chain / next provider
+          }
+          const data = await res.json();
+          const candidate = data?.choices?.[0]?.message?.content;
+          if (candidate && typeof candidate === "string" && candidate.trim().length > 0) {
+            const notice = textOnly || (hasImage && spec.model.startsWith("qwen/")) ? visionFallbackNotice : "";
+            reply = stripThink(candidate) + notice;
+            usedModel = textOnly ? `${spec.model} (text-only fallback)` : spec.model;
+          }
+        } catch (_e) {
+          continue;
         }
-        const data = await res.json();
-        let candidate = data?.choices?.[0]?.message?.content;
-        if (candidate && typeof candidate === "string" && candidate.trim().length > 0) {
-          reply = stripThink(candidate) + (hasImage && spec.model.startsWith("qwen/") ? visionFallbackNotice : "");
-          usedModel = spec.model;
-          break;
-        }
-      } catch (_e) {
-        continue;
       }
-    }
+    };
+
+    // Main pass: the vision chain when an image is attached, the persona chain otherwise.
+    await callAttempts(buildAttempts(hasImage ? "vision" : canonicalPersona), groqMessages, false);
 
     if (!reply && hasImage) {
       // Vision models unavailable/failed: the promised graceful degradation — retry the
-      // primary TEXT model with image parts stripped. Content arrays must be flattened
+      // persona TEXT chain with image parts stripped. Content arrays must be flattened
       // back to plain strings: text-only OpenAI-compatible models reject part-array content.
       const textOnly = groqMessages.map((m: any) => {
         if (!Array.isArray(m.content)) return m;
@@ -553,44 +606,7 @@ ${overrides.extraInstructions}`
           .trim();
         return { ...m, content: text || "Describe the image." };
       });
-      const spec = resolveModelChain(canonicalPersona)[0];
-      attemptedModels.push(spec.model + " (text-only retry)");
-      const capsRetry = capsMap[spec.model]?.reasoning_levels;
-      const tunedRetry = applyOverrides(spec, overrides, capsRetry);
-      try {
-        const reqBody: any = {
-          model: tunedRetry.model,
-          messages: textOnly,
-          max_completion_tokens: tunedRetry.max_completion_tokens,
-          temperature: tunedRetry.temperature,
-          top_p: tunedRetry.top_p,
-          stop: null,
-        };
-        const allowRetryReasoning = explicitReasoning ??
-          (isGroqEndpoint(chatUrl) || (capsRetry !== undefined && capsRetry.length > 0));
-        if (allowRetryReasoning && tunedRetry.reasoning_effort) reqBody.reasoning_effort = tunedRetry.reasoning_effort;
-        const res = await fetch(chatUrl, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(reqBody),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const candidate = data?.choices?.[0]?.message?.content;
-          if (candidate && typeof candidate === "string" && candidate.trim().length > 0) {
-            reply = stripThink(candidate) + visionFallbackNotice;
-            usedModel = `${spec.model} (text-only fallback)`;
-          }
-        } else {
-          lastUpstreamStatus = res.status;
-          const upstreamBody = await res.text();
-          console.error(`[AI upstream] ${spec.model} text-only HTTP ${res.status}: ${upstreamBody.slice(0, 500)}`);
-        }
-      } catch (_e) { /* fall through to the error response */ }
+      await callAttempts(buildAttempts(canonicalPersona), textOnly, true);
     }
 
     if (!reply) {
