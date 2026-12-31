@@ -710,8 +710,31 @@ object SecurePrefsManager {
     fun isConversationDeleted(context: Context, accountId: String, conversationId: String): Boolean {
         val cleanAcc = accountId.trim()
         val cleanConv = conversationId.trim()
+        // System conversations (AI assistant / Saved Messages) can never be deleted
+        // from the UI. A stale delete marker for them (from the old "clear" bug or a
+        // legacy server row) must never hide them.
+        if (cleanConv.startsWith("ai_") || cleanConv.startsWith("self_")) return false
         return cleanAcc.isNotBlank() && cleanConv.isNotBlank() &&
             getPrefs(context).contains("conv_del_${cleanAcc}_${cleanConv}")
+    }
+
+    /** Removes lingering delete markers for system conversations (ai_ / self_). */
+    fun clearSystemConversationDeleteMarkers(context: Context, accountId: String) {
+        val cleanAcc = accountId.trim()
+        if (cleanAcc.isBlank()) return
+        val prefix = "conv_del_${cleanAcc}_"
+        val prefs = getPrefs(context)
+        val stale = prefs.all.keys.filter {
+            it.startsWith(prefix) && (
+                it.removePrefix(prefix).startsWith("ai_") ||
+                it.removePrefix(prefix).startsWith("self_")
+            )
+        }
+        if (stale.isNotEmpty()) {
+            val editor = prefs.edit()
+            for (key in stale) editor.remove(key)
+            editor.apply()
+        }
     }
 
     /**

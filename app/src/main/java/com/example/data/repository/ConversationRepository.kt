@@ -509,6 +509,10 @@ class ConversationRepository(
 
         try {
             val localDeletedConversations = SecurePrefsManager.getAllConversationDeleteMarkers(ctx, userId)
+            // SECURITY/HEAL: system conversations (ai_<uid>, self_<uid>) can never be
+            // deleted from the UI. A legacy server row for them made sync drop the
+            // AI chat row right after it was recreated — skip and clean those.
+            SecurePrefsManager.clearSystemConversationDeleteMarkers(ctx, userId)
             val deletionsRequest = Request.Builder()
                 .url("$baseUrl/rest/v1/conversation_deletions?select=conversation_id,deleted_through")
                 .header("apikey", anonKey)
@@ -522,6 +526,8 @@ class ConversationRepository(
                 for (i in 0 until deletions.length()) {
                     val deletion = deletions.getJSONObject(i)
                     val conversationId = deletion.optString("conversation_id")
+                    // System chats: ignore any stale server marker entirely.
+                    if (conversationId.startsWith("ai_") || conversationId.startsWith("self_")) continue
                     if (conversationId.isNotBlank()) {
                         SecurePrefsManager.setConversationDeleteMarker(ctx, userId, conversationId, deletion.optLong("deleted_through", 0L))
                         chatDao.getChatByConversationId(conversationId, userId)?.let { chatDao.deleteChatById(it.id, userId) }
