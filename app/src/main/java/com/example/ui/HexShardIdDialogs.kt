@@ -202,7 +202,7 @@ fun HexShardIdMissingDialog(
                 modifier = Modifier.testTag("missing_hexshard_id_continue_button"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = HexShardTeal,
-                    contentColor = Color.White
+                    contentColor = HexOnAccent
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -398,7 +398,7 @@ fun HexShardIdClaimDialog(
                             onClick = onDismiss,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HexShardTeal,
-                                contentColor = Color.White
+                                contentColor = HexOnAccent
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -586,12 +586,12 @@ fun HexShardIdClaimDialog(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HexShardTeal,
-                                contentColor = Color.White
+                                contentColor = HexOnAccent
                             )
                         ) {
                             if (isConfirming) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
+                                    color = HexOnAccent,
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp
                                 )

@@ -42,6 +42,7 @@ val HexDarkBorderSubtle: Color @Composable get() = LocalHexPalette.current.borde
 val HexDarkBorderGlow: Color @Composable get() = LocalHexPalette.current.borderGlow
 val HexDarkBubbleMe: Color @Composable get() = LocalHexPalette.current.bubbleMe
 val HexDarkBubbleMeBorder: Color @Composable get() = LocalHexPalette.current.bubbleMeBorder
+val HexOnBubbleMe: Color @Composable get() = LocalHexPalette.current.onBubbleMe
 val HexDarkBubbleOther: Color @Composable get() = LocalHexPalette.current.bubbleOther
 val HexDarkBubbleOtherBorder: Color @Composable get() = LocalHexPalette.current.bubbleOtherBorder
 

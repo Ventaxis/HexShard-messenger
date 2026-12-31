@@ -13,6 +13,8 @@ object SecurePrefsManager {
     private const val KEY_APP_LOCK_BIOMETRIC = "app_lock_biometric_enabled"
     private const val KEY_APP_LOCK_PIN_SALT = "app_lock_pin_salt"
     private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
+    private const val KEY_APP_LOCK_TIMEOUT = "app_lock_timeout_ms"
+    private const val KEY_APP_LOCK_BACKGROUND_AT = "app_lock_background_at"
     private const val KEY_BLOCK_SCREENSHOTS = "block_screenshots_enabled"
     private const val KEY_PRESENCE_SHARING = "presence_sharing_enabled"
     @Volatile
@@ -495,6 +497,27 @@ object SecurePrefsManager {
         getPrefs(context).edit().putBoolean(KEY_APP_LOCK_BIOMETRIC, enabled).apply()
     }
 
+    /**
+     * Auto-lock delay after the app goes to background. 0 = lock immediately,
+     * -1 = never lock while the process is alive. Stored in milliseconds.
+     */
+    fun getAppLockTimeoutMs(context: Context): Long {
+        return getPrefs(context).getLong(KEY_APP_LOCK_TIMEOUT, -2L)
+    }
+
+    fun setAppLockTimeoutMs(context: Context, timeoutMs: Long) {
+        getPrefs(context).edit().putLong(KEY_APP_LOCK_TIMEOUT, timeoutMs).apply()
+    }
+
+    /** Epoch millis when the app was last sent to background (0 = unknown). */
+    fun getAppLockBackgroundAt(context: Context): Long {
+        return getPrefs(context).getLong(KEY_APP_LOCK_BACKGROUND_AT, 0L)
+    }
+
+    fun setAppLockBackgroundAt(context: Context, at: Long) {
+        getPrefs(context).edit().putLong(KEY_APP_LOCK_BACKGROUND_AT, at).apply()
+    }
+
     /** Base64-encoded random salt for the PIN hash; null when no PIN is set. */
     fun getAppLockPinSalt(context: Context): String? {
         return getPrefs(context).getString(KEY_APP_LOCK_PIN_SALT, null)?.takeIf { it.isNotBlank() }
@@ -532,6 +555,8 @@ object SecurePrefsManager {
                 .remove(KEY_APP_LOCK_PIN_HASH)
                 .remove(KEY_APP_LOCK_ENABLED)
                 .remove(KEY_APP_LOCK_BIOMETRIC)
+                .remove(KEY_APP_LOCK_TIMEOUT)
+                .remove(KEY_APP_LOCK_BACKGROUND_AT)
                 .commit()
         } catch (e: Exception) {
             Timber.w(e, "Error clearing app lock preferences")
@@ -687,6 +712,35 @@ object SecurePrefsManager {
         val cleanConv = conversationId.trim()
         return cleanAcc.isNotBlank() && cleanConv.isNotBlank() &&
             getPrefs(context).contains("conv_del_${cleanAcc}_${cleanConv}")
+    }
+
+    /**
+     * "Cleared messages up to sequence" marker — distinct from a conversation
+     * delete. Clearing a chat must keep its row (especially the AI assistant
+     * and Saved Messages, whose rows used to vanish after a clear because the
+     * delete marker hid them from re-creation and made sync drop the row).
+     */
+    fun setConversationClearMarker(context: Context, accountId: String, conversationId: String, maxSequence: Long) {
+        val cleanAcc = accountId.trim()
+        val cleanConv = conversationId.trim()
+        if (cleanAcc.isBlank() || cleanConv.isBlank()) return
+        val key = "conv_clr_${cleanAcc}_${cleanConv}"
+        val previous = getPrefs(context).getLong(key, 0L)
+        getPrefs(context).edit().putLong(key, maxOf(previous, maxSequence)).apply()
+    }
+
+    fun getConversationClearMarker(context: Context, accountId: String, conversationId: String): Long {
+        val cleanAcc = accountId.trim()
+        val cleanConv = conversationId.trim()
+        if (cleanAcc.isBlank() || cleanConv.isBlank()) return 0L
+        return getPrefs(context).getLong("conv_clr_${cleanAcc}_${cleanConv}", 0L)
+    }
+
+    /** Highest sequence to skip on sync: deleted or cleared, whichever is newer. */
+    fun getConversationHideMarker(context: Context, accountId: String, conversationId: String): Long {
+        val deleted = getConversationDeleteMarker(context, accountId, conversationId)
+        val cleared = getConversationClearMarker(context, accountId, conversationId)
+        return maxOf(deleted, cleared)
     }
 
     fun getConversationDeleteMarker(context: Context, accountId: String, conversationId: String): Long {

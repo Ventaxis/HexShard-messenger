@@ -32,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.LocalHexPalette
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.calls.CallManager
 import com.example.calls.CallState
@@ -47,11 +49,11 @@ import kotlinx.coroutines.isActive
 // Fullscreen call overlay is always dark: white text and controls sit on fixed
 // graphite surfaces regardless of the active app theme (light themes used to
 // render white icons on an almost white background).
-private val CallOverlayBg = Color(0xFF0E1116)
-private val CallButtonBg = Color(0xFF222A36)
-private val CallAcceptGreen = Color(0xFF2FA96B)
-private val CallDeclineRed = Color(0xFFD9534F)
-private val CallTextSecondary = Color(0xFF97A3B4)
+private val CallOverlayBg = Color(0xFF101010)
+private val CallButtonBg = Color(0xFF282826)
+private val CallAcceptGreen = Color(0xFF1F8A57)
+private val CallDeclineRed = Color(0xFFC54842)
+private val CallTextSecondary = Color(0xFFA9A7A1)
 
 @Composable
 fun CallOverlay() {
@@ -103,6 +105,7 @@ private fun CallOverlayContent(
     speakerOn: Boolean
 ) {
     val isRussian = isRussianLocale()
+    val palette = LocalHexPalette.current
 
     Box(
         modifier = Modifier
@@ -128,12 +131,12 @@ private fun CallOverlayContent(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(CallAcceptGreen, shape = CircleShape),
+                            .background(palette.accentContainer, shape = CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = callInitials(peerName),
-                            color = Color.White,
+                            color = palette.onAccentContainer,
                             fontWeight = FontWeight.Medium,
                             fontSize = 36.sp
                         )
@@ -188,13 +191,14 @@ private fun CallOverlayContent(
                     modifier = Modifier.testTag("call_mute")
                 ) { CallManager.toggleMic() }
 
-                Spacer(modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(12.dp))
 
                 if (showAccept) {
                     // Accept incoming call
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(64.dp)
+                            .clip(CircleShape)
                             .background(CallAcceptGreen, shape = CircleShape)
                             .clickable { CallManager.acceptIncomingCall() }
                             .testTag("call_accept"),
@@ -204,10 +208,10 @@ private fun CallOverlayContent(
                             imageVector = Icons.Default.Call,
                             contentDescription = if (isRussian) "Принять звонок" else "Accept",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(12.dp))
                 }
 
                 // Speaker toggle
@@ -222,12 +226,13 @@ private fun CallOverlayContent(
                     modifier = Modifier.testTag("call_speaker")
                 ) { CallManager.toggleSpeaker() }
 
-                Spacer(modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(12.dp))
 
                 // Decline incoming / hang up active
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(64.dp)
+                        .clip(CircleShape)
                         .background(CallDeclineRed, shape = CircleShape)
                         .clickable {
                             if (showAccept) CallManager.declineIncomingCall() else CallManager.hangUp()
@@ -239,7 +244,7 @@ private fun CallOverlayContent(
                         imageVector = Icons.Default.CallEnd,
                         contentDescription = if (isRussian) "Завершить звонок" else "End call",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
@@ -258,6 +263,7 @@ private fun CallControlButton(
     Box(
         modifier = modifier
             .size(56.dp)
+            .clip(CircleShape)
             .background(CallButtonBg, shape = CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

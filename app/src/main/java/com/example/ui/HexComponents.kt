@@ -69,7 +69,7 @@ fun Modifier.hexPressEffect(
 @Composable
 fun HexCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     containerColor: Color = HexDarkSurface,
     borderColor: Color = HexDarkBorder,
     borderWidth: Dp = 1.dp,
@@ -123,7 +123,7 @@ fun HexButton(
             }
             .height(50.dp),
         enabled = enabled && !isLoading,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
@@ -177,12 +177,24 @@ fun HexIconButton(
     size: Dp = 40.dp,
     iconSize: Dp = 18.dp
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = HexMotion.PRESS_MS, easing = HexMotion.Easing),
+        label = "hex_icon_press"
+    )
     IconButton(
         onClick = onClick,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
-            .hexPressEffect()
-            .background(containerColor, CircleShape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(containerColor, CircleShape),
+        interactionSource = interactionSource
     ) {
         Icon(
             imageVector = icon,
@@ -205,7 +217,7 @@ fun HexSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {

@@ -36,6 +36,7 @@ import com.example.ui.LocalStrings
 import com.example.ui.LocalizationManager
 import com.example.ui.theme.HexThemeHost
 import com.example.ui.theme.AppIconManager
+import com.example.ui.theme.FontManager
 import com.example.ui.theme.ThemeManager
 
 class MainActivity : ComponentActivity() {
@@ -59,9 +60,33 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Privacy shield: re-evaluate the lock whenever we come back to foreground.
+        // Privacy shield: re-evaluate the lock whenever we come back to foreground,
+        // honouring the user's auto-lock delay (0 = lock immediately, -1 = never
+        // while the process is alive). Previously every switch to the app locked
+        // again, which was infuriating on short app switches.
         try {
-            appLocked = AppLockManager.isLockEnabled(this) && !AppLockSession.isUnlocked()
+            if (AppLockManager.isLockEnabled(this)) {
+                if (AppLockSession.isUnlocked()) {
+                    val timeout = SecurePrefsManager.getAppLockTimeoutMs(this).let { if (it < 0L && it != -1L) 0L else it }
+                    val backgroundAt = SecurePrefsManager.getAppLockBackgroundAt(this)
+                    val elapsed = if (backgroundAt > 0L) System.currentTimeMillis() - backgroundAt else Long.MAX_VALUE
+                    val shouldLock = when {
+                        timeout == -1L -> false
+                        timeout <= 0L -> true
+                        else -> elapsed >= timeout
+                    }
+                    if (shouldLock) {
+                        AppLockSession.markLocked()
+                        appLocked = true
+                    } else {
+                        appLocked = false
+                    }
+                } else {
+                    appLocked = true
+                }
+            } else {
+                appLocked = false
+            }
         } catch (_: Exception) {}
         // Returning from background/Doze: re-arm realtime and run a catch-up pass
         // so messages received while the WebSocket was down appear immediately.
@@ -81,11 +106,20 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Lock the UI when the app actually leaves the foreground; a configuration
         // change (rotation/theme) must not re-lock an already unlocked session.
+        // The background timestamp is recorded here and compared against the
+        // auto-lock delay on the next onStart.
         if (!isChangingConfigurations) {
             try {
                 if (AppLockManager.isLockEnabled(this)) {
-                    AppLockSession.markLocked()
-                    appLocked = true
+                    SecurePrefsManager.setAppLockBackgroundAt(this, System.currentTimeMillis())
+                    if (AppLockSession.isUnlocked()) {
+                        // Cover the content in the recents snapshot immediately; the
+                        // delay decides whether an unlocked window is still valid
+                        // when the user comes back.
+                        appLocked = true
+                    } else {
+                        appLocked = true
+                    }
                 }
             } catch (_: Exception) {}
         }
@@ -116,6 +150,8 @@ class MainActivity : ComponentActivity() {
             LocalizationManager.init(this)
             // Restore the saved app theme (4 colour themes x dark/light) before first frame
             ThemeManager.init(this)
+            // Restore the selected app font (Telegram/Roboto by default, Onest, Serif, Mono or a custom file)
+            FontManager.init(this)
             // Make sure the saved launcher icon alias is the enabled one
             try { AppIconManager.apply(this, AppIconManager.saved(this)) } catch (_: Exception) {}
 

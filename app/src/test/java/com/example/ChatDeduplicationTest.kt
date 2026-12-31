@@ -63,6 +63,7 @@ class FakeChatDao : ChatDao {
     override suspend fun updateMessageStatusMonotonicByIdempotencyKey(idempotencyKey: String, status: String, accountId: String) {}
     override suspend fun updateMessageReactions(messageId: Int, reactions: String, accountId: String) {}
     override suspend fun hideMessageForMe(messageId: Int, accountId: String) {}
+    override suspend fun hideMessagesByIds(ids: List<Int>, accountId: String) {}
     override suspend fun updateMessageEditedAt(messageId: Int, editedAt: Long, accountId: String) {}
     override suspend fun updateMessageEnvelopeMeta(
         messageId: Int,

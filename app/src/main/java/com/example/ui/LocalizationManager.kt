@@ -42,6 +42,10 @@ interface AppStringsExtras {
     val peerKeyChanged: String
     val accept: String
     val messagesUndecryptableBanner: String
+    val hideUndecryptable: String
+    val deleteUndecryptable: String
+    val deleteUndecryptableTitle: String
+    val deleteUndecryptableBody: String
     val loadEarlier: String
     val aiErrorTitle: String
     val dismissError: String
@@ -139,6 +143,10 @@ data class AppStringsExtrasData(
     override val peerKeyChanged: String,
     override val accept: String,
     override val messagesUndecryptableBanner: String,
+    override val hideUndecryptable: String,
+    override val deleteUndecryptable: String,
+    override val deleteUndecryptableTitle: String,
+    override val deleteUndecryptableBody: String,
     override val loadEarlier: String,
     override val aiErrorTitle: String,
     override val dismissError: String,
@@ -727,6 +735,10 @@ val EnglishStrings = AppStrings(
         peerKeyChanged = "Peer key changed. Confirm it is them.",
         accept = "Accept",
         messagesUndecryptableBanner = "Some messages could not be decrypted: the sender or device key changed.",
+        hideUndecryptable = "Hide",
+        deleteUndecryptable = "Delete",
+        deleteUndecryptableTitle = "Delete undecryptable messages?",
+        deleteUndecryptableBody = "This deletes the corrupted, undecryptable messages from this chat on your device. This cannot be undone.",
         loadEarlier = "Load earlier",
         aiErrorTitle = "AI error",
         dismissError = "Dismiss error",
@@ -1068,6 +1080,10 @@ val RussianStrings = AppStrings(
         peerKeyChanged = "Ключ собеседника изменился. Подтвердите, если это он.",
         accept = "Принять",
         messagesUndecryptableBanner = "Часть сообщений не удалось расшифровать: ключ отправителя или устройства изменился.",
+        hideUndecryptable = "Скрыть",
+        deleteUndecryptable = "Удалить",
+        deleteUndecryptableTitle = "Удалить нерасшифрованные сообщения?",
+        deleteUndecryptableBody = "Это удалит повреждённые нерасшифрованные сообщения из этого чата на вашем устройстве. Действие необратимо.",
         loadEarlier = "Загрузить ещё",
         aiErrorTitle = "Ошибка ИИ",
         dismissError = "Скрыть ошибку",

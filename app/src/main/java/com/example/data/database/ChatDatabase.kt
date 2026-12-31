@@ -358,6 +358,9 @@ interface ChatDao {
     @Query("UPDATE messages SET hiddenForMe = 1 WHERE id = :messageId AND accountId = :accountId")
     suspend fun hideMessageForMe(messageId: Int, accountId: String)
 
+    @Query("UPDATE messages SET hiddenForMe = 1 WHERE id IN (:ids) AND accountId = :accountId")
+    suspend fun hideMessagesByIds(ids: List<Int>, accountId: String)
+
     @Query("UPDATE messages SET editedAt = :editedAt WHERE id = :messageId AND accountId = :accountId")
     suspend fun updateMessageEditedAt(messageId: Int, editedAt: Long, accountId: String)
 

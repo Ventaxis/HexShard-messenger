@@ -57,6 +57,7 @@ class SyncManager(
     private val SAFE_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,128}$")
 
     private var realtimeManager: com.example.network.supabase.SupabaseRealtimeManager? = null
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private val realtimeQueue = kotlinx.coroutines.channels.Channel<JSONObject>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     fun startRealtimeSync() {
@@ -130,11 +131,14 @@ class SyncManager(
             ).also { it.connect() }
         }
 
-        // 4. Background maintenance job for durable outbox retry with exponential backoff (no tight polling)
+        // 4. Background maintenance job for durable outbox retry. Kept short (5s):
+        // a message the user just sent must not sit in the queue for a whole
+        // minute when the network is actually available. The Room read is cheap
+        // and the exponential backoff inside flushOutbox gates real retries.
         syncJobInstance?.cancel()
         syncJobInstance = syncScope.launch {
             while (isActive) {
-                delay(60_000) // 1-minute maintenance interval strictly for offline outbox retry
+                delay(5_000)
                 try {
                     flushOutbox(currentUserId)
                 } catch (e: Throwable) {
@@ -149,6 +153,30 @@ class SyncManager(
                         Timber.d("Identity key heal retry deferred: ${e.message}")
                     }
                 }
+            }
+        }
+
+        // 4b. Network callback: the moment connectivity returns, flush the outbox
+        // and catch up — otherwise a message queued while offline waited for the
+        // next maintenance tick (or stayed stuck until the app was reopened).
+        if (context != null) {
+            try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                if (cm != null) {
+                    networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+                    val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: android.net.Network) {
+                            val uid = context.let { SecurePrefsManager.getUserId(it) }
+                            if (uid.isBlank() || uid != currentUserId) return
+                            triggerOutboxFlush()
+                            triggerCatchUpSync()
+                        }
+                    }
+                    networkCallback = cb
+                    cm.registerDefaultNetworkCallback(cb)
+                }
+            } catch (e: Exception) {
+                Timber.d("Network callback registration skipped: ${e.message}")
             }
         }
 
@@ -205,6 +233,14 @@ class SyncManager(
         keyHealDone = false
         realtimeManager?.disconnect()
         realtimeManager = null
+        try {
+            networkCallback?.let { cb ->
+                (context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager)
+                    ?.unregisterNetworkCallback(cb)
+            }
+        } catch (_: Exception) {
+        }
+        networkCallback = null
         syncJobInstance?.cancel()
         syncJobInstance = null
         realtimeWorker?.cancel()
@@ -252,6 +288,7 @@ class SyncManager(
             if (SecurePrefsManager.isConversationDeleted(ctx, currentUserId, convId)) {
                 maxSeq = maxOf(maxSeq, SecurePrefsManager.getConversationDeleteMarker(ctx, currentUserId, convId))
             }
+            maxSeq = maxOf(maxSeq, SecurePrefsManager.getConversationClearMarker(ctx, currentUserId, convId))
 
             // Page cap mirrors the global-stream loop below: a malformed full page (missing/zero
             // sequence values) would otherwise repeat the same URL forever and hang the sync pass.
@@ -422,8 +459,11 @@ class SyncManager(
         val record = parseIncomingRecord(obj, currentUserId) ?: return@withContext true
         val deletionMarker = ctx?.let {
             if (SecurePrefsManager.isConversationDeleted(it, currentUserId, record.conversationId)) {
-                SecurePrefsManager.getConversationDeleteMarker(it, currentUserId, record.conversationId)
-            } else -1L
+                SecurePrefsManager.getConversationHideMarker(it, currentUserId, record.conversationId)
+            } else {
+                val cleared = SecurePrefsManager.getConversationClearMarker(it, currentUserId, record.conversationId)
+                if (cleared > 0L) cleared else -1L
+            }
         } ?: -1L
         if (SyncPolicy.isBeforeDeletion(record.sequence, deletionMarker)) return@withContext true
 
@@ -1120,14 +1160,14 @@ class SyncManager(
         for (entry in pendingEntries) {
             if (entry.status == "failed" || entry.status == "WAITING_FOR_PEER_KEY") continue
 
-            if (entry.attempts >= 5) {
+            if (entry.attempts >= 20) {
                 chatDao.updateOutboxAttempt(entry.id, "failed", now, "Max retry attempts reached", currentUserId)
                 chatDao.updateMessageStatusByIdempotencyKey(entry.idempotencyKey, "error", currentUserId)
                 continue
             }
 
-            // Exponential backoff: 2s, 4s, 8s, 16s, 32s
-            val backoffMs = (1000L * (1 shl (entry.attempts.coerceAtMost(5))))
+            // Exponential backoff: 2s, 4s, 8s, 16s, 32s then capped at 30s
+            val backoffMs = (1000L * (1 shl (entry.attempts.coerceAtMost(5)))).coerceAtMost(30_000L)
             if (entry.lastAttemptAt > 0 && now - entry.lastAttemptAt < backoffMs) {
                 continue
             }
@@ -1137,6 +1177,7 @@ class SyncManager(
             // terminal "failed" state after only two real retries).
             chatDao.markOutboxAttemptStarted(entry.id, "sending", now, "", currentUserId)
 
+            var terminalFailure = false
             val success = try {
                 when (entry.type) {
                     "ai_transcript" -> {
@@ -1189,6 +1230,9 @@ class SyncManager(
                             type = entry.type,
                             timeStr = entry.timeStr
                         )
+                        if (sendResult is RemoteMessageSendResult.Failure && !sendResult.isRetryable) {
+                            terminalFailure = true
+                        }
                         sendResult is RemoteMessageSendResult.Success
                     }
                 }
@@ -1202,7 +1246,7 @@ class SyncManager(
                 chatDao.updateMessageStatusMonotonicByIdempotencyKey(entry.idempotencyKey, "sent", currentUserId)
             } else {
                 val newAttempts = entry.attempts + 1
-                val newStatus = if (newAttempts >= 5) "failed" else "pending"
+                val newStatus = if (terminalFailure || newAttempts >= 20) "failed" else "pending"
                 chatDao.updateOutboxAttempt(entry.id, newStatus, System.currentTimeMillis(), "Delivery attempt $newAttempts failed", currentUserId)
                 // Roll the message status back out of "sending" so it doesn't hang there
                 // between retries; "failed" marks the terminal state.

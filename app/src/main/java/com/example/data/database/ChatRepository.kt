@@ -200,6 +200,42 @@ open class ChatRepository(
     open suspend fun hideMessageForMe(messageId: Int): Boolean =
         messageRepository.hideMessageForMe(messageId)
 
+    /**
+     * Hides every undecryptable row of a chat on this device (kept for sync,
+     * filtered from the UI). Returns the number of rows hidden.
+     */
+    open suspend fun hideUndecryptableMessages(chatId: Int): Int = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId()
+        if (uid.isBlank()) 0
+        else chatDao.getMessagesForChatForAccountList(chatId, uid)
+            .filter { com.example.util.UndecryptableMessages.isUndecryptable(it.text, it.status) }
+            .map { it.id }
+            .takeIf { it.isNotEmpty() }
+            ?.also { ids -> chatDao.hideMessagesByIds(ids, uid) }
+            ?.size ?: 0
+    }
+
+    /** Deletes undecryptable rows locally (no server RPC — they cannot be decrypted anyway). */
+    open suspend fun deleteUndecryptableMessages(chatId: Int): Int = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId()
+        if (uid.isBlank()) 0
+        else chatDao.getMessagesForChatForAccountList(chatId, uid)
+            .filter { com.example.util.UndecryptableMessages.isUndecryptable(it.text, it.status) }
+            .map { it.id }
+            .takeIf { it.isNotEmpty() }
+            ?.also { ids -> ids.forEach { id -> chatDao.deleteMessage(id, uid) } }
+            ?.size ?: 0
+    }
+
+    /** Local-only removal of a single decryption-failure row (and its outbox entry if any). */
+    open suspend fun deleteLocalMessage(messageId: Int): Boolean = withContext(Dispatchers.IO) {
+        val uid = getCurrentUserId()
+        if (uid.isBlank()) return@withContext false
+        val msg = chatDao.getMessageById(messageId, uid) ?: return@withContext false
+        chatDao.deleteMessageAndOutbox(messageId, uid, msg.idempotencyKey)
+        true
+    }
+
     open suspend fun sendMessage(
         chatId: Int,
         sender: String,
@@ -577,6 +613,21 @@ open class ChatRepository(
             val token = com.example.data.SecurePrefsManager.getSupabaseAccessToken(context)
             val baseUrl = com.example.network.supabase.SupabaseConfig.getBaseUrl()
             val anonKey = com.example.network.supabase.SupabaseConfig.getAnonKey(context)
+            // AI transcripts are local-first: clearing them must never depend on a
+            // server round-trip (the owner could not clear AI history offline).
+            if (chat.isAiAssistant) {
+                if (accountId.isNotBlank()) chatDao.deleteMessagesByChat(chat.id, accountId)
+                if (!token.isNullOrBlank() && chat.conversationId.isNotBlank() && anonKey.isNotBlank()) {
+                    val marker = callConversationRpc(
+                        "clear_conversation_messages", chat.conversationId,
+                        token, baseUrl, anonKey
+                    )
+                    if (marker != null) {
+                        com.example.data.SecurePrefsManager.setConversationClearMarker(context, accountId, chat.conversationId, marker)
+                    }
+                }
+                return@withContext true
+            }
             if (chat.conversationId.isBlank()) {
                 if (accountId.isNotBlank()) chatDao.deleteMessagesByChat(chat.id, accountId)
                 return@withContext true
@@ -586,7 +637,10 @@ open class ChatRepository(
                 token, baseUrl, anonKey
             ) ?: return@withContext false
             if (accountId.isNotBlank()) {
-                com.example.data.SecurePrefsManager.setConversationDeleteMarker(context, accountId, chat.conversationId, marker)
+                // A clear is NOT a delete: set the separate clear marker. The old
+                // delete marker made syncConversationsFromServer drop the chat row
+                // (the AI assistant vanished after "clear messages").
+                com.example.data.SecurePrefsManager.setConversationClearMarker(context, accountId, chat.conversationId, marker)
                 chatDao.deleteMessagesByChat(chat.id, accountId)
             }
             true

@@ -66,7 +66,21 @@ fun ProfileBackgroundHeader(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val palette = LocalHexPalette.current
     val hasBackground = !backgroundPath.isNullOrBlank()
+    // With a photo/video the scrim is always dark so white text stays legible;
+    // without one the hero follows the active theme (light text on dark themes,
+    // ink text on the light one) instead of a hardcoded dark block.
+    val onBackdrop = hasBackground
+    val headlineColor = if (onBackdrop) Color.White else palette.textPrimary
+    val secondaryColor = if (onBackdrop) Color.White.copy(alpha = 0.80f) else palette.textSecondary
+    val scrim = if (onBackdrop) {
+        Brush.verticalGradient(listOf(Color(0x66000000), Color(0x990A0E12), Color(0xFA0A0E12)))
+    } else if (palette.isDark) {
+        Brush.verticalGradient(listOf(Color(0x00000000), Color(0x33000000), Color(0xAA000000)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0x00000000), Color(0x00000000), palette.background.copy(alpha = 0.75f)))
+    }
     val isVideo = backgroundType?.startsWith("video", ignoreCase = true) == true ||
             backgroundType?.contains("webm", ignoreCase = true) == true ||
             backgroundType?.contains("mp4", ignoreCase = true) == true ||
@@ -79,7 +93,7 @@ fun ProfileBackgroundHeader(
             .fillMaxWidth()
             .height(260.dp)
             .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-            .background(Color(0xFF0E1116))
+            .background(HexDarkBg)
     ) {
         // 1. BACKGROUND LAYER (Video, Image, or Default dark cinematic gradient)
         if (hasBackground) {
@@ -104,9 +118,9 @@ fun ProfileBackgroundHeader(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF141922),
-                                Color(0xFF10141B),
-                                Color(0xFF0E1116)
+                                HexDarkSurfaceElevated,
+                                HexDarkSurface,
+                                HexDarkBg
                             )
                         )
                     )
@@ -117,15 +131,7 @@ fun ProfileBackgroundHeader(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0x66000000),
-                            Color(0x880A0E12),
-                            Color(0xFA0A0E12)
-                        )
-                    )
-                )
+                .background(scrim)
         )
 
         // 3. TOP ACTION BAR (Set / Edit Profile Background Button)
@@ -138,7 +144,7 @@ fun ProfileBackgroundHeader(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color(0x66000000),
+                color = if (onBackdrop) Color(0x66000000) else HexDarkSurfaceHover,
                 modifier = Modifier.size(40.dp)
             ) {
                 IconButton(
@@ -151,7 +157,7 @@ fun ProfileBackgroundHeader(
                     Icon(
                         imageVector = if (hasBackground) Icons.Default.Wallpaper else Icons.Default.AddPhotoAlternate,
                         contentDescription = strings.profileBackground,
-                        tint = if (hasBackground) Color(0xFF7BA6F5) else Color.White,
+                        tint = if (hasBackground) HexShardTealLight else headlineColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -201,7 +207,7 @@ fun ProfileBackgroundHeader(
                 text = name.ifBlank { "User" },
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White
+                color = headlineColor
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -209,7 +215,7 @@ fun ProfileBackgroundHeader(
             // Username
             Text(
                 text = "@$username",
-                color = Color(0xCCFFFFFF),
+                color = secondaryColor,
                 fontSize = 14.sp
             )
 
@@ -218,7 +224,7 @@ fun ProfileBackgroundHeader(
                 Text(
                     text = privateVirtualNumber,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = Color(0xFF9BC0FF),
+                    color = secondaryColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -268,7 +274,7 @@ fun ProfileBackgroundHeader(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xD9000000)),
+                    .background(HexDarkBg.copy(alpha = 0.85f)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -279,7 +285,7 @@ fun ProfileBackgroundHeader(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = strings.uploadingBackground,
-                        color = Color.White,
+                        color = HexTextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )

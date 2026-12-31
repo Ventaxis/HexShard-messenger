@@ -1558,6 +1558,42 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Hides every undecryptable row of the selected chat on this device. */
+    fun hideUndecryptableMessages() {
+        val chatId = _selectedChatId.value ?: return
+        viewModelScope.launch {
+            try {
+                repository.hideUndecryptableMessages(chatId)
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to hide undecryptable messages")
+            }
+        }
+    }
+
+    /** Deletes every undecryptable row of the selected chat locally. */
+    fun deleteUndecryptableMessages() {
+        val chatId = _selectedChatId.value ?: return
+        viewModelScope.launch {
+            try {
+                repository.deleteUndecryptableMessages(chatId)
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to delete undecryptable messages")
+            }
+        }
+    }
+
+    /** Deletes one message that is a decryption-failure marker: local only. */
+    fun deleteUndecryptableMessage(messageId: Int) {
+        viewModelScope.launch {
+            try {
+                val uid = repository.getCurrentUserId()
+                if (uid.isNotBlank()) repository.deleteLocalMessage(messageId)
+            } catch (e: Exception) {
+                timber.log.Timber.e(e, "Failed to delete undecryptable message $messageId")
+            }
+        }
+    }
+
     /**
      * Builds the local plain-text transcript of a chat for the SAF export flow.
      * The user picks the destination file in [ChatArea]; this only supplies text.

@@ -336,9 +336,12 @@ class ConversationRepository(
                 }
             }
 
-            // 3. Ensure AI Assistant chat exists unless its owner deleted it.
+            // 3. Ensure AI Assistant chat exists. The AI chat can never be deleted
+            // from the UI, so a lingering delete marker for it can only be the old
+            // "clear messages" bug (which wrote a delete marker and made the sync
+            // drop the row). Heal it: always recreate the AI chat when missing.
             var aiChat = chatDao.getAiAssistantChat(targetAccountId)
-            val aiDeleted = context?.let { SecurePrefsManager.isConversationDeleted(it, targetAccountId, "ai_$targetAccountId") } == true
+            val aiDeleted = false
             if (aiChat == null && !aiDeleted) {
                 val defaultAi = ChatEntity(
                     accountId = targetAccountId,
@@ -923,9 +926,8 @@ class ConversationRepository(
         val currentUserId = getCurrentAccountId()
         if (currentUserId.isBlank()) return@withContext Result.failure(IllegalStateException("User is not authenticated"))
         val ctx = context ?: return@withContext Result.failure(IllegalStateException("Context unavailable"))
-        if (SecurePrefsManager.isConversationDeleted(ctx, currentUserId, "ai_$currentUserId")) {
-            return@withContext Result.failure(IllegalStateException("AI chat was deleted"))
-        }
+        // The AI assistant is never deletable: ignore a stale delete marker left
+        // by the old "clear messages" bug instead of refusing to recreate the chat.
         val baseUrl = SupabaseConfig.getBaseUrl()
         val anonKey = SupabaseConfig.getAnonKey(ctx)
         val token = SecurePrefsManager.getSupabaseAccessToken(ctx).takeIf { it.isNotBlank() }

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.HexButton
 import com.example.ui.theme.HexDanger
 import com.example.ui.theme.HexShardTeal
+import com.example.ui.theme.HexShardTealContainer
 import com.example.ui.theme.HexTextPrimary
 import com.example.ui.theme.HexTextSecondary
 import androidx.lifecycle.Lifecycle
@@ -167,17 +168,9 @@ fun AppLockScreen(
         }
     }
 
-    // Offer biometrics once when the lock screen appears (if enabled + available).
-    LaunchedEffect(Unit) {
-        if (biometricUsable) {
-            delay(350L)
-            // Never show the system prompt when the host is no longer resumed
-            // (for example the app was backgrounded right after locking).
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                startBiometric()
-            }
-        }
-    }
+    // Biometrics are offered through the button only. Auto-launching the system
+    // prompt every time the lock screen appeared was intrusive; tapping the
+    // fingerprint button still works exactly as before.
 
     Box(
         modifier = Modifier
@@ -195,7 +188,7 @@ fun AppLockScreen(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .background(HexShardTeal.copy(alpha = 0.14f), CircleShape),
+                    .background(HexShardTealContainer, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -211,7 +204,7 @@ fun AppLockScreen(
             Text(
                 text = if (isRussian) "Приложение заблокировано" else "App locked",
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = HexTextPrimary,
                 textAlign = TextAlign.Center
             )
@@ -238,6 +231,11 @@ fun AppLockScreen(
                 label = { Text(if (isRussian) "PIN-код" else "PIN") },
                 singleLine = true,
                 enabled = !lockedOut && !verifying,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    textAlign = TextAlign.Center,
+                    letterSpacing = 4.sp
+                ),
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.NumberPassword,

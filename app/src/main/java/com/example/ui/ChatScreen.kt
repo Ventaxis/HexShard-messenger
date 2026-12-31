@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationExceptio
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -292,6 +293,9 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                         onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                         onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
                                         onDeleteMessageForMe = { msgId -> viewModel.deleteMessageForMe(msgId) },
+                                        onHideUndecryptable = { viewModel.hideUndecryptableMessages() },
+                                        onDeleteUndecryptable = { viewModel.deleteUndecryptableMessages() },
+                                        onDeleteUndecryptableMessage = { msgId -> viewModel.deleteUndecryptableMessage(msgId) },
                                         onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                         onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
                                         onExportChat = { chatId, onReady -> viewModel.requestChatExport(chatId, onReady) },
@@ -413,6 +417,9 @@ fun HexShardApp(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {})
                                 onEditMessage = { msgId, text -> viewModel.editMessage(msgId, text) },
                                 onDeleteMessage = { msgId -> viewModel.deleteMessage(msgId) },
                                 onDeleteMessageForMe = { msgId -> viewModel.deleteMessageForMe(msgId) },
+                                onHideUndecryptable = { viewModel.hideUndecryptableMessages() },
+                                onDeleteUndecryptable = { viewModel.deleteUndecryptableMessages() },
+                                onDeleteUndecryptableMessage = { msgId -> viewModel.deleteUndecryptableMessage(msgId) },
                                 onForwardMessage = { targetId, msg -> viewModel.forwardMessage(targetId, msg) },
                                 onReaction = { msgId, emoji -> viewModel.toggleReaction(msgId, emoji) },
                                 onExportChat = { chatId, onReady -> viewModel.requestChatExport(chatId, onReady) },
@@ -499,10 +506,34 @@ fun SidebarPanel(
     val txtSec = if (isDark) DarkTxtSec else LightTxtSec
 
     val strings = LocalStrings.current
+    val isRu = com.example.ui.LocalizationManager.currentLanguage.value == com.example.ui.AppLanguage.RUSSIAN
     val peerAvatars by com.example.data.PeerAvatarStore.urls.collectAsStateWithLifecycle()
-    var showArchived by rememberSaveable { mutableStateOf(false) }
-    val sortedChats = remember(chats) { chats.filter { !it.isArchived }.sortedByDescending { it.isPinned } }
+    // Folders (like Telegram's chat tabs): All / Personal / Groups / AI / Unread / Archived.
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val chatTabs = remember(isRu) {
+        listOf(
+            0 to (if (isRu) "Все" else "All"),
+            1 to (if (isRu) "Личные" else "Personal"),
+            2 to (if (isRu) "Группы" else "Groups"),
+            3 to (if (isRu) "ИИ" else "AI"),
+            4 to (if (isRu) "Непрочитанные" else "Unread"),
+            5 to (if (isRu) "Архив" else "Archive")
+        )
+    }
+    val nonArchived = remember(chats) { chats.filter { !it.isArchived } }
+    val sortedChats = remember(chats, selectedTab) {
+        nonArchived.filter { chat ->
+            when (selectedTab) {
+                1 -> chat.getConversationType() == ConversationType.DIRECT
+                2 -> chat.getConversationType() == ConversationType.GROUP
+                3 -> chat.getConversationType() == ConversationType.AI_ASSISTANT
+                4 -> chat.unreadCount > 0
+                else -> true
+            }
+        }.sortedByDescending { it.isPinned }
+    }
     val archivedChats = remember(chats) { chats.filter { it.isArchived }.sortedByDescending { it.timestamp } }
+    val visibleChats = if (selectedTab == 5) archivedChats else sortedChats
 
     Column(
         modifier = modifier
@@ -528,17 +559,17 @@ fun SidebarPanel(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                HexagonLogo(size = 32.dp)
+                HexagonLogo(size = 38.dp)
                 Text(
                     text = "HexShard",
                     color = txtMain,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = OnestFamily,
-                    letterSpacing = 0.5.sp,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = HexFontFamily,
+                    letterSpacing = (-0.2).sp,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -554,7 +585,6 @@ fun SidebarPanel(
                         onClick = onClaimHexShardId,
                         shape = RoundedCornerShape(16.dp),
                         color = HexShardTealContainer,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HexShardTeal.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .height(32.dp)
                             .widthIn(max = 72.dp)
@@ -567,8 +597,8 @@ fun SidebarPanel(
                             Icon(
                                 imageVector = Icons.Default.PhoneAndroid,
                                 contentDescription = null,
-                                tint = HexShardTealLight,
-                                modifier = Modifier.size(13.dp)
+                                tint = HexShardOnTealContainer,
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -578,7 +608,7 @@ fun SidebarPanel(
                                 softWrap = false,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.Medium,
-                                color = HexShardTealLight
+                                color = HexShardOnTealContainer
                             )
                         }
                     }
@@ -604,7 +634,7 @@ fun SidebarPanel(
                     Icon(
                         imageVector = if (isDark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                         contentDescription = strings.toggleTheme,
-                        tint = SpotifyGreen,
+                        tint = txtSec,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -675,7 +705,37 @@ fun SidebarPanel(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // Folder tabs under the search bar (Telegram-style chat folders).
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .testTag("chat_tabs_row"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(vertical = 6.dp)
+        ) {
+            itemsIndexed(chatTabs, key = { _, item -> "tab_${item.first}" }) { _, item ->
+                val isSelected = selectedTab == item.first
+                Surface(
+                    onClick = { selectedTab = item.first },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isSelected) HexShardTealContainer else if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput,
+                    modifier = Modifier
+                        .animateContentSize()
+                        .testTag("chat_tab_${item.first}")
+                ) {
+                    Text(
+                        text = item.second,
+                        color = if (isSelected) HexShardOnTealContainer else txtSec,
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
 
         if (searchQuery.isNotBlank()) {
             // Unified Search Results (Users from Supabase profiles, Local Chats, and Messages)
@@ -810,7 +870,7 @@ fun SidebarPanel(
                     .fillMaxWidth()
                     .testTag("chat_list")
             ) {
-                if (chats.isEmpty()) {
+                if (visibleChats.isEmpty()) {
                     item {
                         Column(
                             modifier = Modifier
@@ -832,71 +892,10 @@ fun SidebarPanel(
                         }
                     }
                 } else {
-                    if (archivedChats.isNotEmpty()) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showArchived = !showArchived }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("archive_toggle_row"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Archive,
-                                    contentDescription = strings.archivedChats,
-                                    tint = txtSec,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "${strings.archivedChats} (${archivedChats.size})",
-                                    color = txtMain,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = if (showArchived) strings.hideArchive else strings.showArchive,
-                                    color = txtSec,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                    if (showArchived && archivedChats.isNotEmpty()) {
-                        items(archivedChats, key = { "archived_${it.id}" }) { chat ->
-                            ChatListItem(
-                                chat = chat,
-                                isSelected = chat.id == selectedId,
-                                isTyping = typingChatId == chat.id,
-                                isDark = isDark,
-                                onClick = { onChatSelected(chat.id) },
-                                onPin = { onTogglePin(chat.id) },
-                                onMarkUnread = { onMarkChatUnread(chat.id) },
-                                onMute = { onToggleMute(chat.id) },
-                                onArchive = { onToggleArchive(chat.id) },
-                                onDelete = { onDeleteChat(chat.id) },
-                                onDeleteConversation = onDeleteConversation,
-                                peerAvatarUrl = peerAvatars[chat.recipientId].takeIf { chat.getConversationType() != ConversationType.GROUP },
-                                isPeerBlocked = chat.moderationPeerIdOrNull()
-                                    ?.let { moderationPeerKey(it) in blockedPeerIds } == true,
-                                moderationBusy = moderationBusy,
-                                onMenuOpened = { onChatMenuOpened(chat) },
-                                onToggleBlock = { onToggleBlockChat(chat) },
-                                onReport = { reason, details -> onReportChat(chat, reason, details) }
-                            )
-                        }
-                        if (sortedChats.isNotEmpty()) {
-                            item {
-                                Spacer(modifier = Modifier.height(4.dp))
-                            }
-                        }
-                    }
-                    items(sortedChats, key = { it.id }) { chat ->
+                    items(visibleChats, key = { it.id }) { chat ->
                         val isSelected = chat.id == selectedId
                         val isTyping = typingChatId == chat.id
-                        
+
                         ChatListItem(
                             chat = chat,
                             isSelected = isSelected,
@@ -988,10 +987,7 @@ fun ChatListItem(
         com.example.util.TextSanitizer.looksLikeCiphertext(previewText)
     ) strings.corruptedPreview else previewText
 
-    val itemAvatarBrush = when {
-        isAiChat -> SolidColor(HexAiPurple)
-        else -> SolidColor(HexShardTeal)
-    }
+    val itemAvatarBrush = SolidColor(HexShardTealContainer)
     val hasUnread = chat.unreadCount > 0 && !isSelected
     val selectedIndicator = SpotifyGreen
 
@@ -1041,7 +1037,7 @@ fun ChatListItem(
                 ) {
                     Text(
                         text = displayAva.uppercase(),
-                        color = Color.White,
+                        color = HexShardOnTealContainer,
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp
                     )
@@ -1325,15 +1321,15 @@ fun SearchSectionHeader(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SpotifyGreen,
-                modifier = Modifier.size(15.dp)
+                tint = txtSec,
+                modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = title,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = SpotifyGreen
+                color = txtSec
             )
         }
         Text(
@@ -1369,12 +1365,12 @@ fun SearchUserResultItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(SolidColor(HexShardTeal)),
+                .background(SolidColor(HexShardTealContainer)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = user.displayName.ifBlank { user.username }.take(2).uppercase(),
-                color = Color.White,
+                color = HexShardOnTealContainer,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp
             )
@@ -1393,8 +1389,7 @@ fun SearchUserResultItem(
                 Text(
                     text = "@${user.username}",
                     fontSize = 13.sp,
-                    color = HexShardTealLight,
-                    fontFamily = FontFamily.Monospace,
+                    color = txtSec,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1437,7 +1432,7 @@ fun SearchMessageResultItem(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Email,
+                imageVector = Icons.Default.Chat,
                 contentDescription = null,
                 tint = txtSec,
                 modifier = Modifier.size(18.dp)
@@ -1506,6 +1501,9 @@ fun ChatArea(
     onEditMessage: (Int, String) -> Unit = { _, _ -> },
     onDeleteMessage: (Int) -> Unit = {},
     onDeleteMessageForMe: (Int) -> Unit = {},
+    onHideUndecryptable: () -> Unit = {},
+    onDeleteUndecryptable: () -> Unit = {},
+    onDeleteUndecryptableMessage: (Int) -> Unit = {},
     onExportChat: (Int, (String) -> Unit) -> Unit = { _, _ -> },
     onForwardMessage: (Int, MessageEntity) -> Unit = { _, _ -> },
     onReaction: (Int, String) -> Unit = { _, _ -> },
@@ -1588,7 +1586,6 @@ fun ChatArea(
     val isSelfChat = chat.isSavedMessages
     val isAiChat = chat.isAiAssistant
     val isHexagonActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.HEXAGON)
-    val isVentaxisActive = isAiChat && (selectedAiModel == com.example.network.AiModelOption.VENTAXIS)
     val canCallRecipient = canInitiateCall(chat)
     val canModerateChat = chat.moderationPeerIdOrNull() != null
     val isChatBlocked = canModerateChat && isPeerBlocked
@@ -1642,11 +1639,7 @@ fun ChatArea(
         strings.offline
     }
 
-    val topAvatarBrush = when {
-        isHexagonActive -> SolidColor(HexAiPurple)
-        isVentaxisActive -> SolidColor(HexShardTeal)
-        else -> SolidColor(HexShardTeal)
-    }
+    val topAvatarBrush = SolidColor(HexShardTealContainer)
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -1781,11 +1774,15 @@ fun ChatArea(
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                         placeholder = { Text(strings.searchMessages, color = txtSec) },
                         singleLine = true,
+                        shape = RoundedCornerShape(20.dp),
+                        textStyle = TextStyle(fontSize = 14.sp, fontFamily = HexFontFamily),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = txtMain,
                             unfocusedTextColor = txtMain,
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent
+                            focusedContainerColor = if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput,
+                            unfocusedContainerColor = if (isDark) HexDarkSurfaceInput else HexLightSurfaceInput,
+                            focusedBorderColor = HexShardTeal,
+                            unfocusedBorderColor = border
                         )
                     )
                     Text(
@@ -1849,7 +1846,7 @@ fun ChatArea(
         ) {
             Text(
                 text = displayAva.uppercase(),
-                color = Color.White,
+                color = HexShardOnTealContainer,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp
             )
@@ -1859,7 +1856,7 @@ fun ChatArea(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .size(10.dp)
-                    .background(bg, shape = CircleShape)
+                    .background(headBg, shape = CircleShape)
                     .padding(1.dp)
             ) {
                 Box(
@@ -1890,7 +1887,11 @@ fun ChatArea(
         }
         Text(
             text = statusLabel,
-            color = if (isTyping) SpotifyGreen else txtSec,
+            color = when {
+                isTyping -> HexShardTeal
+                !isSelfChat && !isAiChat && chat.status == "online" -> HexOnlineGreen
+                else -> txtSec
+            },
             fontSize = 12.sp,
             fontWeight = if (isTyping) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
@@ -2023,7 +2024,7 @@ fun ChatArea(
         // AI Model Switcher Bar for AI chats (HexShard AI & Ventaxis AI)
         if (isAiChat) {
             Surface(
-                color = if (isDark) DarkBgSurface else HexLightSurfaceInput,
+                color = if (isDark) DarkBgSurface else LightBgSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -2108,21 +2109,51 @@ fun ChatArea(
 
         // Old history encrypted with a device key that no longer exists (e.g. before
         // an app reinstall) cannot be decrypted; say so once instead of showing raw markers.
+        // The user can hide them all or delete them locally — they are undecryptable
+        // forever, so leaving them in place only clutters the chat.
+        var showUndecryptableDeleteConfirm by remember { mutableStateOf(false) }
         val hasUndecryptable = !isAiChat && messages.any { isUndecryptableMessage(it) }
         if (hasUndecryptable) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(HexWarning.copy(alpha = 0.10f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = strings.messagesUndecryptableBanner,
                     color = HexWarning,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = onHideUndecryptable, modifier = Modifier.testTag("hide_undecryptable_btn")) {
+                    Text(strings.hideUndecryptable, color = HexWarning, fontSize = 12.sp)
+                }
+                TextButton(onClick = { showUndecryptableDeleteConfirm = true }) {
+                    Text(strings.deleteUndecryptable, color = HexDanger, fontSize = 12.sp)
+                }
             }
+        }
+        if (showUndecryptableDeleteConfirm) {
+            AlertDialog(
+                onDismissRequest = { showUndecryptableDeleteConfirm = false },
+                title = { Text(strings.deleteUndecryptableTitle, fontWeight = FontWeight.Medium) },
+                text = { Text(strings.deleteUndecryptableBody, fontSize = 14.sp) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showUndecryptableDeleteConfirm = false
+                        onDeleteUndecryptable()
+                    }) {
+                        Text(strings.deleteUndecryptable, color = HexDanger)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUndecryptableDeleteConfirm = false }) {
+                        Text(strings.cancel)
+                    }
+                }
+            )
         }
 
         // Messages Feed
@@ -2131,12 +2162,35 @@ fun ChatArea(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            // Default chat backdrop: a quiet vertical wash so the chat never looks
+            // like a bare black slab. A user wallpaper replaces it (an absolute
+            // filesystem path must be wrapped in a File — Coil does not resolve
+            // bare paths, which silently left the image unloaded).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                if (isDark) HexDarkSurfaceElevated.copy(alpha = 0.55f) else HexLightSurfaceElevated.copy(alpha = 0.55f),
+                                bg,
+                                bg
+                            )
+                        )
+                    )
+            )
             if (!wallpaperUri.isNullOrBlank()) {
                 Image(
-                    painter = coil.compose.rememberAsyncImagePainter(model = wallpaperUri),
+                    painter = coil.compose.rememberAsyncImagePainter(model = java.io.File(wallpaperUri)),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().testTag("chat_wallpaper"),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+                // Quiet scrim: keeps bubbles, date chips and meta legible on any photo.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (isDark) 0.35f else 0.22f))
                 )
             }
             if (filteredMessages.isEmpty()) {
@@ -2209,32 +2263,31 @@ fun ChatArea(
                     }
                     groupedMessages.forEach { (dateStr, msgs) ->
                     item(key = "date_$dateStr") {
-                        var isVisible by remember { mutableStateOf(false) }
-                        LaunchedEffect(dateStr) { isVisible = true }
-                        
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            AnimatedVisibility(
-                                visible = isVisible,
-                                enter = fadeIn(tween(500)),
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        color = if (isDark) HexDarkSurfaceElevated else HexLightSurfaceElevated,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isDark) HexDarkBorderSubtle else LightBorder,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Box(
-                                        modifier = Modifier
-                                            .background(
-                                                color = txtSec.copy(alpha = 0.15f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = dateStr,
-                                            color = txtSec,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = dateStr,
+                                    color = txtSec,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
@@ -2267,6 +2320,7 @@ fun ChatArea(
                             },
                             onDelete = { messageToDelete = it },
                             onDeleteForMe = { onDeleteMessageForMe(it.id) },
+                            onDeleteUndecryptable = { onDeleteUndecryptableMessage(it.id) },
                             onForward = { messageToForward = it },
                             onReaction = { msg, emoji -> onReaction(msg.id, emoji) },
                             onReplyTap = { replied ->
@@ -2375,7 +2429,7 @@ fun ChatArea(
                         Icon(
                             Icons.Default.Close,
                             contentDescription = strings.dismissError,
-                            tint = if (isDark) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.7f),
+                            tint = HexDanger.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -2588,12 +2642,12 @@ fun ChatArea(
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .background(SpotifyGreen, CircleShape),
+                                        .background(HexShardTealContainer, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = targetChat.name.take(2).uppercase(),
-                                        color = Color.White,
+                                        color = HexShardOnTealContainer,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -2696,6 +2750,7 @@ fun MessageBubble(
     onEdit: (MessageEntity) -> Unit = {},
     onDelete: (MessageEntity) -> Unit = {},
     onDeleteForMe: (MessageEntity) -> Unit = {},
+    onDeleteUndecryptable: (MessageEntity) -> Unit = {},
     onReplyTap: (MessageEntity) -> Unit = {},
     canReport: Boolean = false,
     onReport: (MessageEntity) -> Unit = {}
@@ -2717,23 +2772,28 @@ fun MessageBubble(
     }
     
     val txtColor = if (message.isMe) {
-        Color.White
+        HexOnBubbleMe
     } else {
         if (isDark) DarkTxtMain else LightTxtMain
     }
-    
-    val bubbleShape = if (message.isMe) {
-        RoundedCornerShape(
+    val metaColor = if (message.isMe) {
+        HexOnBubbleMe.copy(alpha = 0.82f)
+    } else {
+        if (isDark) DarkTxtSec else LightTxtSec
+    }
+
+    val bubbleShape = when {
+        isGroupedWithPrevious -> RoundedCornerShape(16.dp)
+        message.isMe -> RoundedCornerShape(
             topStart = 16.dp,
             topEnd = 16.dp,
             bottomStart = 16.dp,
-            bottomEnd = 3.dp
+            bottomEnd = 4.dp
         )
-    } else {
-        RoundedCornerShape(
+        else -> RoundedCornerShape(
             topStart = 16.dp,
             topEnd = 16.dp,
-            bottomStart = 3.dp,
+            bottomStart = 4.dp,
             bottomEnd = 16.dp
         )
     }
@@ -2811,7 +2871,11 @@ fun MessageBubble(
                 Box {
                     Box(
                         modifier = Modifier
-                            .shadow(1.dp, shape = bubbleShape)
+                            .border(
+                                1.dp,
+                                if (message.isMe) HexDarkBubbleMeBorder else HexDarkBubbleOtherBorder,
+                                bubbleShape
+                            )
                             .background(bubbleColor, shape = bubbleShape)
                             .semantics {
                                 onLongClick(label = strings.more) {
@@ -2869,7 +2933,7 @@ fun MessageBubble(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(
-                                        if (message.isMe) Color.White.copy(alpha = 0.14f)
+                                        if (message.isMe) HexOnBubbleMe.copy(alpha = 0.14f)
                                         else if (isDark) HexDarkSurfaceElevated else LightBgActive
                                     )
                                     .clickable { onReplyTap(message) }
@@ -2881,7 +2945,7 @@ fun MessageBubble(
                                             .width(3.dp)
                                             .height(30.dp)
                                             .background(
-                                                if (message.isMe) Color.White.copy(alpha = 0.85f) else SpotifyGreen,
+                                                if (message.isMe) HexOnBubbleMe.copy(alpha = 0.85f) else SpotifyGreen,
                                                 RoundedCornerShape(2.dp)
                                             )
                                     )
@@ -2889,7 +2953,7 @@ fun MessageBubble(
                                     Column {
                                         Text(
                                             text = replyAuthor,
-                                            color = if (message.isMe) Color.White else SpotifyGreen,
+                                            color = if (message.isMe) HexOnBubbleMe else SpotifyGreen,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
@@ -2957,14 +3021,16 @@ fun MessageBubble(
                                         else -> strings.voiceMessage
                                     },
                                     subtitle = strings.mediaUnavailable,
-                                    isDark = isDark
+                                    isDark = isDark,
+                                    textColor = txtColor
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                             } else if (message.isAttachment) {
                                 AttachmentPayload(
                                     label = strings.attachment,
                                     subtitle = message.text.takeIf { it.isNotBlank() && it != "Attachment" }.orEmpty(),
-                                    isDark = isDark
+                                    isDark = isDark,
+                                    textColor = txtColor
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                             }
@@ -2982,9 +3048,10 @@ fun MessageBubble(
                                 if (searchQuery.isNotBlank() && displayText.contains(searchQuery, ignoreCase = true)) {
                                     val startIndex = displayText.indexOf(searchQuery, ignoreCase = true)
                                     val endIndex = startIndex + searchQuery.length
+                                    val highlightBg = HexShardTeal.copy(alpha = 0.35f)
                                     val annotatedString = buildAnnotatedString {
                                         append(displayText.substring(0, startIndex))
-                                        withStyle(style = SpanStyle(background = Color.Yellow, color = Color.Black)) {
+                                        withStyle(style = SpanStyle(background = highlightBg)) {
                                             append(displayText.substring(startIndex, endIndex))
                                         }
                                         append(displayText.substring(endIndex))
@@ -3108,17 +3175,17 @@ fun MessageBubble(
                         )
                     }
                     // Local-only delete works for own and peer messages alike.
-                    if (!undecryptable) {
-                        DropdownMenuItem(
-                            text = { Text(strings.deleteMessageForMe) },
-                            onClick = {
-                                expanded = false
-                                onDeleteForMe(message)
-                            },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                            modifier = Modifier.testTag("message_delete_for_me")
-                        )
-                    }
+                    // Undecryptable rows: no server delete (the ciphertext is useless),
+                    // just drop the local row.
+                    DropdownMenuItem(
+                        text = { Text(if (undecryptable) strings.delete else strings.deleteMessageForMe) },
+                        onClick = {
+                            expanded = false
+                            if (undecryptable) onDeleteUndecryptable(message) else onDeleteForMe(message)
+                        },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                        modifier = Modifier.testTag("message_delete_for_me")
+                    )
                 }
             }
             if (reactionChips.isNotEmpty()) {
@@ -3172,32 +3239,32 @@ fun MessageBubble(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = strings.messageSending,
-                                tint = (if (isDark) DarkTxtSec else LightTxtSec).copy(alpha = alpha),
-                                modifier = Modifier.size(12.dp)
+                                tint = metaColor.copy(alpha = alpha),
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                         "sent" -> {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = strings.messageSent,
-                                tint = if (isDark) DarkTxtSec else LightTxtSec,
-                                modifier = Modifier.size(12.dp)
+                                tint = metaColor,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                         "delivered" -> {
                             Icon(
                                 imageVector = Icons.Default.DoneAll,
                                 contentDescription = strings.messageDelivered,
-                                tint = if (isDark) DarkTxtSec else LightTxtSec,
-                                modifier = Modifier.size(12.dp)
+                                tint = metaColor,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                         "read" -> {
                             Icon(
                                 imageVector = Icons.Default.DoneAll,
                                 contentDescription = strings.messageRead,
-                                tint = HexShardTealLight,
-                                modifier = Modifier.size(12.dp)
+                                tint = if (message.isMe) HexOnBubbleMe else HexShardTeal,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                         "error" -> {
@@ -3214,8 +3281,8 @@ fun MessageBubble(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = strings.messageQueued,
-                                tint = (if (isDark) DarkTxtSec else LightTxtSec).copy(alpha = 0.55f),
-                                modifier = Modifier.size(12.dp)
+                                tint = metaColor.copy(alpha = 0.55f),
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -3226,7 +3293,7 @@ fun MessageBubble(
                 if (message.status != "error") {
                     Text(
                         text = com.example.util.MessageTime.normalize(message.time),
-                        color = if (isDark) DarkTxtSec else LightTxtSec,
+                        color = metaColor,
                         fontSize = 11.sp,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -3235,7 +3302,7 @@ fun MessageBubble(
                 if (message.editedAt > 0L) {
                     Text(
                         text = strings.edited,
-                        color = if (isDark) DarkTxtSec else LightTxtSec,
+                        color = metaColor,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 2.dp)
                     )
@@ -3264,7 +3331,12 @@ fun MessageBubble(
 }
 
 @Composable
-fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
+fun AttachmentPayload(
+    label: String,
+    subtitle: String,
+    isDark: Boolean,
+    textColor: Color = if (isDark) Color.White else Color.Black
+) {
     val strings = LocalStrings.current
     // Elegant attachment banner frame — real data only (vector icon + label),
     // never a hardcoded mockup: a leaked placeholder looked like a fake PDF card.
@@ -3272,21 +3344,21 @@ fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (isDark) HexDarkSurfaceElevated else HexLightSurfaceInput)
+            .background(if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f))
             .padding(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = Icons.Default.InsertDriveFile,
                 contentDescription = strings.attachmentDocument,
-                tint = SpotifyGreen,
+                tint = textColor,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
                     text = label,
-                    color = if (isDark) Color.White else Color.Black,
+                    color = textColor,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -3295,8 +3367,8 @@ fun AttachmentPayload(label: String, subtitle: String, isDark: Boolean) {
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
-                        color = if (isDark) DarkTxtSec else LightTxtSec,
-                        fontSize = 10.sp
+                        color = textColor.copy(alpha = 0.72f),
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -3316,7 +3388,7 @@ fun LocationMessagePayload(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isDark) HexDarkSurfaceElevated else HexLightSurfaceInput,
+        color = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = locationData != null) {
@@ -3347,13 +3419,16 @@ fun LocationMessagePayload(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(SpotifyGreen.copy(alpha = 0.2f), CircleShape),
+                    .background(
+                        if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
+                        CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.LocationOn,
                     contentDescription = null,
-                    tint = SpotifyGreen,
+                    tint = txtColor,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -3375,7 +3450,7 @@ fun LocationMessagePayload(
                             locationData.accuracy
                         ),
                         fontSize = 11.sp,
-                        color = txtColor.copy(alpha = 0.7f)
+                        color = txtColor.copy(alpha = 0.82f)
                     )
                 } else {
                     Text(
@@ -3387,12 +3462,10 @@ fun LocationMessagePayload(
             }
             if (locationData != null) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = strings.openInMaps,
-                    tint = SpotifyGreen,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .graphicsLayer { rotationZ = 180f }
+                    tint = txtColor,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -3821,7 +3894,7 @@ fun InputBarLayout(
                         textStyle = TextStyle(
                             color = txtMain,
                             fontSize = 14.sp,
-                            fontFamily = OnestFamily
+                            fontFamily = HexFontFamily
                         ),
                         cursorBrush = SolidColor(HexShardTeal),
                         keyboardOptions = KeyboardOptions(
@@ -3899,7 +3972,7 @@ fun InputBarLayout(
                         Icon(
                             imageVector = Icons.Default.Send,
                             contentDescription = strings.sendMessage,
-                            tint = if (isEnabled) Color.White else if (isDark) HexTextTertiary else HexLightTextSecondary,
+                            tint = if (isEnabled) HexOnAccent else if (isDark) HexTextTertiary else HexLightTextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -3944,7 +4017,7 @@ fun InputBarLayout(
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = HexOnAccent,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -4034,7 +4107,7 @@ fun InputBarLayout(
                 ) {
                     Text(
                         text = strings.sendLocationAction,
-                        color = Color.Black,
+                        color = HexOnAccent,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -4088,7 +4161,7 @@ fun EmptyStatePlaceholder(isDark: Boolean) {
             color = txtMain,
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
-            fontFamily = OnestFamily,
+            fontFamily = HexFontFamily,
             textAlign = TextAlign.Center
         )
 
@@ -4218,7 +4291,7 @@ fun TypingBubble(isDark: Boolean, name: String) {
     val bubbleShape = RoundedCornerShape(
         topStart = 16.dp,
         topEnd = 16.dp,
-        bottomStart = 3.dp,
+        bottomStart = 4.dp,
         bottomEnd = 16.dp
     )
 
@@ -4228,20 +4301,20 @@ fun TypingBubble(isDark: Boolean, name: String) {
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Column {
+        Column(modifier = Modifier.padding(start = 36.dp)) {
             Text(
                 "$name ${strings.typing}",
                 color = if (isDark) DarkTxtSec else LightTxtSec,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
             )
             Box(
                 modifier = Modifier
-                    .shadow(1.dp, shape = bubbleShape)
+                    .border(1.dp, HexDarkBubbleOtherBorder, bubbleShape)
                     .background(bubbleColor, shape = bubbleShape)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                JumpingTypingIndicator(color = if (isDark) DarkTxtSec else LightTxtSec)
+                JumpingTypingIndicator(color = HexShardTeal)
             }
         }
     }
@@ -4459,8 +4532,8 @@ fun MediaPayload(
                 )
                 Text(
                     text = saveStatus ?: strings.tapToClose,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 12.sp,
+                    color = Color.White,
+                    fontSize = 13.sp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 24.dp)
@@ -4473,8 +4546,8 @@ fun MediaPayload(
         modifier = Modifier
             .fillMaxWidth()
             .height(bubbleHeight)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.1f)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)),
         contentAlignment = Alignment.Center
     ) {
         if (isLoading) {
@@ -4536,7 +4609,7 @@ fun MediaPayload(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .size(34.dp)
+                    .size(40.dp)
                     .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                     .clickable {
                         val file = mediaFile ?: return@clickable
@@ -4564,7 +4637,7 @@ fun MediaPayload(
                 )
                 Text(
                     text = strings.mediaLoadFailed + (loadError?.let { " ($it)" } ?: ""),
-                    color = txtColor.copy(alpha = 0.7f),
+                    color = txtColor.copy(alpha = 0.82f),
                     fontSize = 11.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp)

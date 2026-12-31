@@ -129,11 +129,11 @@ fun GradientButton(
                 scaleY = scale
             },
         enabled = enabled && !isLoading,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             disabledContainerColor = HexDarkSurfaceHover,
-            contentColor = Color.White,
+            contentColor = HexOnAccent,
             disabledContentColor = HexTextTertiary
         ),
         interactionSource = interactionSource,
@@ -142,7 +142,7 @@ fun GradientButton(
         if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
-                color = Color.White,
+                color = HexOnAccent,
                 strokeWidth = 2.dp
             )
         } else {
@@ -158,7 +158,7 @@ fun GradientButton(
                     text = text,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (enabled) Color.White else HexTextTertiary,
+                    color = if (enabled) HexOnAccent else HexTextTertiary,
                     letterSpacing = 0.sp
                 )
             }
@@ -604,7 +604,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                         val dotColor = animatedHexColor(
                             target = when {
                                 i == currentStep -> HexShardTeal
-                                i < currentStep -> HexShardTealHover
+                                i < currentStep -> HexShardTeal.copy(alpha = 0.4f)
                                 else -> HexDarkBorder
                             },
                             durationMs = HexMotion.ENTER_MS,
@@ -875,14 +875,14 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                             )
 
                             if (selectedTab == 1) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 TextButton(
                                     onClick = { openPasswordResetDialog() },
                                     enabled = !isLoading
                                 ) {
                                     Text(
                                         text = if (isRussian) "Забыли пароль?" else "Forgot password?",
-                                        color = HexShardTeal,
+                                        color = HexTextSecondary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -1047,7 +1047,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = HexDarkSurface),
-                                border = BorderStroke(1.dp, if (telegramVerified) HexShardTeal else HexDarkSurfaceElevated)
+                                border = BorderStroke(1.dp, if (telegramVerified) HexShardTeal else HexDarkBorder)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -1308,14 +1308,14 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(HexDarkBg, RoundedCornerShape(12.dp))
-                                            .border(1.dp, HexDarkSurfaceElevated, RoundedCornerShape(12.dp))
+                                            .background(HexDarkSurfaceInput, RoundedCornerShape(12.dp))
+                                            .border(1.dp, HexDarkBorder, RoundedCornerShape(12.dp))
                                             .padding(horizontal = 14.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "+999",
-                                            fontSize = 20.sp,
+                                            fontSize = 18.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = HexShardTeal,
                                             fontFamily = FontFamily.Monospace
@@ -1339,7 +1339,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                                 imeAction = ImeAction.Done
                                             ),
                                             textStyle = androidx.compose.ui.text.TextStyle(
-                                                fontSize = 19.sp,
+                                                fontSize = 18.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = HexTextPrimary,
                                                 fontFamily = FontFamily.Monospace,
@@ -1544,7 +1544,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                             text = if (confirmedVirtualNumber.isNotBlank()) confirmedVirtualNumber else strings.notAssigned,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
-                                            fontFamily = if (confirmedVirtualNumber.isNotBlank()) FontFamily.Monospace else OnestFamily,
+                                            fontFamily = if (confirmedVirtualNumber.isNotBlank()) FontFamily.Monospace else HexFontFamily,
                                             color = if (confirmedVirtualNumber.isNotBlank()) HexShardTeal else HexTextSecondary
                                         )
                                     }
@@ -1663,7 +1663,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                     enabled = !isRecoveringKeys && recoveryPassphrase.isNotBlank()
                 ) {
                     if (isRecoveringKeys) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = HexOnAccent, strokeWidth = 2.dp)
                     } else {
                         Text(if (isRussian) "Восстановить" else "Restore")
                     }
@@ -1913,7 +1913,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                     }
                 ) {
                     if (isResettingPassword) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = HexOnAccent, strokeWidth = 2.dp)
                     } else {
                         Text(
                             when (passwordResetStage) {
@@ -1921,7 +1921,7 @@ fun AuthScreen(onAuthComplete: () -> Unit) {
                                 1 -> if (isRussian) "Сменить пароль" else "Change password"
                                 else -> if (isRussian) "К входу" else "Sign in"
                             },
-                            color = Color.White
+                            color = HexOnAccent
                         )
                     }
                 }

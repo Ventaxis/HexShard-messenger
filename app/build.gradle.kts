@@ -21,8 +21,8 @@ android {
     // were left keyless. java.util.Base64/java.time also require 26+.
     minSdk = 31
     targetSdk = 36
-    versionCode = 49
-    versionName = "2.0.1"
+    versionCode = 50
+    versionName = "2.0.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

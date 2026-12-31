@@ -95,7 +95,8 @@ fun PeerProfileDialog(
                         .height(180.dp)
                 ) {
                     val bgPath = profile.backgroundPath
-                    if (!bgPath.isNullOrBlank()) {
+                    val hasPhoto = !bgPath.isNullOrBlank()
+                    if (hasPhoto) {
                         Image(
                             painter = rememberAsyncImagePainter(model = bgPath),
                             contentDescription = strings.profileBackground,
@@ -109,28 +110,31 @@ fun PeerProfileDialog(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            Color(0xFF141922),
-                                            Color(0xFF0E1116)
+                                            HexDarkSurfaceElevated,
+                                            HexDarkBg
                                         )
                                     )
                                 )
                         )
                     }
 
-                    // Top dark scrim
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0x70000000),
-                                        Color.Transparent,
-                                        Color(0xCC121212)
+                    // Top dark scrim only over a real photo; the themed placeholder
+                    // gradient stays clean in light and dark palettes.
+                    if (hasPhoto) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0x70000000),
+                                            Color.Transparent,
+                                            Color(0xCC121212)
+                                        )
                                     )
                                 )
-                            )
-                    )
+                        )
+                    }
 
                     // Close button
                     IconButton(
@@ -142,14 +146,14 @@ fun PeerProfileDialog(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0x66000000),
+                            color = if (hasPhoto) Color(0x66000000) else HexDarkSurfaceHover,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = strings.closeAction,
-                                    tint = Color.White,
+                                    tint = if (hasPhoto) Color.White else HexTextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -179,12 +183,12 @@ fun PeerProfileDialog(
                                 modifier = Modifier
                                     .size(76.dp)
                                     .clip(CircleShape)
-                                    .background(SolidColor(HexShardTeal)),
+                                    .background(SolidColor(HexShardTealContainer)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = initials,
-                                    color = Color.White,
+                                    color = HexShardOnTealContainer,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 26.sp
                                 )
@@ -214,8 +218,7 @@ fun PeerProfileDialog(
                             Text(
                                 text = "@${profile.username}",
                                 fontSize = 14.sp,
-                                color = HexShardTealLight,
-                                fontFamily = FontFamily.Monospace,
+                                color = txtSec,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -487,7 +490,7 @@ private fun ProfileInfoRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SpotifyGreen,
+                tint = txtSec,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -503,7 +506,7 @@ private fun ProfileInfoRow(
                     fontSize = 14.sp,
                     color = valueColor,
                     fontWeight = FontWeight.Medium,
-                    fontFamily = if (isMonospace) FontFamily.Monospace else OnestFamily
+                    fontFamily = if (isMonospace) FontFamily.Monospace else HexFontFamily
                 )
             }
         }

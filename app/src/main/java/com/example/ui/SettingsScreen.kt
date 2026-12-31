@@ -1625,9 +1625,9 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.Black)
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp), tint = HexOnAccent)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.scanQrCamera, color = Color.Black, fontSize = 12.sp)
+                            Text(strings.scanQrCamera, color = HexOnAccent, fontSize = 12.sp)
                         }
 
                         OutlinedButton(
@@ -1897,9 +1897,9 @@ fun SettingsScreen(
                             onClick = { showClaimHexShardDialog = true },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HexShardTeal,
-                                contentColor = Color.White
+                                contentColor = HexOnAccent
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(strings.continueAction, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -1924,10 +1924,10 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = strings.profileDetails,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = HexShardTeal,
-                            letterSpacing = 1.1.sp
+                            color = HexTextSecondary,
+                            letterSpacing = 0.sp
                         )
                         IconButton(
                             onClick = { showEditProfile = true },
@@ -2110,8 +2110,8 @@ fun SettingsScreen(
                                     }
                                 },
                                 enabled = !isTgLoading,
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = HexShardTeal, contentColor = HexOnAccent),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Text(strings.connectTelegram, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -2221,6 +2221,60 @@ fun SettingsScreen(
                     )
                     if (appLockEnabled) {
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
+                        var lockTimeout by remember { mutableStateOf(com.example.data.SecurePrefsManager.getAppLockTimeoutMs(context).takeIf { it >= -1L } ?: 0L) }
+                        var showTimeoutDialog by remember { mutableStateOf(false) }
+                        val timeoutLabel = when (lockTimeout) {
+                            0L -> if (isRu) "Сразу" else "Immediately"
+                            60_000L -> if (isRu) "Через 1 минуту" else "After 1 minute"
+                            300_000L -> if (isRu) "Через 5 минут" else "After 5 minutes"
+                            900_000L -> if (isRu) "Через 15 минут" else "After 15 minutes"
+                            -1L -> if (isRu) "Никогда (пока приложение в памяти)" else "Never (while app is alive)"
+                            else -> if (isRu) "Сразу" else "Immediately"
+                        }
+                        SettingsItem(
+                            icon = Icons.Default.Timer,
+                            title = if (isRu) "Автоблокировка" else "Auto-lock",
+                            subtitle = timeoutLabel,
+                            onClick = { showTimeoutDialog = true }
+                        )
+                        if (showTimeoutDialog) {
+                            val options = listOf(
+                                0L to (if (isRu) "Сразу" else "Immediately"),
+                                60_000L to (if (isRu) "Через 1 минуту" else "After 1 minute"),
+                                300_000L to (if (isRu) "Через 5 минут" else "After 5 minutes"),
+                                900_000L to (if (isRu) "Через 15 минут" else "After 15 minutes"),
+                                -1L to (if (isRu) "Никогда" else "Never")
+                            )
+                            AlertDialog(
+                                onDismissRequest = { showTimeoutDialog = false },
+                                title = { Text(if (isRu) "Автоблокировка" else "Auto-lock", fontWeight = FontWeight.Medium) },
+                                text = {
+                                    Column {
+                                        options.forEach { (value, label) ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        lockTimeout = value
+                                                        com.example.data.SecurePrefsManager.setAppLockTimeoutMs(context, value)
+                                                        showTimeoutDialog = false
+                                                    }
+                                                    .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                RadioButton(selected = lockTimeout == value, onClick = null)
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(label, fontSize = 15.sp)
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showTimeoutDialog = false }) { Text(strings.cancel) }
+                                }
+                            )
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = HexDarkBorderSubtle)
                         SettingsToggleItem(
                             icon = Icons.Default.Fingerprint,
                             title = if (isRu) "Использовать биометрию" else "Use biometrics",
@@ -2310,7 +2364,7 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(if (active) HexDarkSurfaceElevated else Color.Transparent)
+                                    .background(if (active) HexShardTealContainer else Color.Transparent)
                                     .clickable {
                                         com.example.ui.theme.ThemeManager.setDarkMode(context, darkOption)
                                     },
@@ -2320,7 +2374,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = if (darkOption) Icons.Default.DarkMode else Icons.Default.LightMode,
                                     contentDescription = null,
-                                    tint = if (active) HexTextPrimary else HexTextSecondary,
+                                    tint = if (active) HexShardOnTealContainer else HexTextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -2329,8 +2383,96 @@ fun SettingsScreen(
                                     else (if (isRu) "Светлая" else "Light"),
                                     fontSize = 13.sp,
                                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                                    color = if (active) HexTextPrimary else HexTextSecondary
+                                    color = if (active) HexShardOnTealContainer else HexTextSecondary
                                 )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (isRu) "Шрифт" else "Font",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HexTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val fontState by com.example.ui.theme.FontManager.state.collectAsState()
+                    val fontFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            val res = com.example.ui.theme.FontManager.setCustom(context, uri)
+                            if (res.isFailure) {
+                                Toast.makeText(
+                                    context,
+                                    if (isRu) "Не удалось открыть шрифт. Нужен файл .ttf или .otf"
+                                    else "Could not load font. Pick a .ttf or .otf file",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(HexDarkSurface, RoundedCornerShape(12.dp))
+                            .border(1.dp, HexDarkBorder, RoundedCornerShape(12.dp))
+                    ) {
+                        for (font in com.example.ui.theme.AppFont.entries) {
+                            val selected = fontState.font == font
+                            val hasCustom = fontState.customPath != null
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (font == com.example.ui.theme.AppFont.CUSTOM && !hasCustom) {
+                                            fontFilePicker.launch(arrayOf("*/*"))
+                                        } else {
+                                            com.example.ui.theme.FontManager.select(context, font)
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Aa",
+                                    fontSize = 18.sp,
+                                    fontFamily = com.example.ui.theme.FontManager.familyFor(font, fontState.customPath),
+                                    color = if (selected) HexShardTeal else HexTextPrimary
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = if (isRu) font.ruLabel else font.enLabel,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    color = HexTextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (font == com.example.ui.theme.AppFont.CUSTOM) {
+                                    TextButton(
+                                        onClick = { fontFilePicker.launch(arrayOf("*/*")) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = if (hasCustom) (if (isRu) "Заменить" else "Replace")
+                                            else (if (isRu) "Выбрать файл" else "Pick file"),
+                                            fontSize = 12.sp,
+                                            color = HexShardTeal
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = HexShardTeal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (font != com.example.ui.theme.AppFont.entries.last()) {
+                                HorizontalDivider(color = HexDarkBorderSubtle)
                             }
                         }
                     }
@@ -2874,9 +3016,9 @@ fun ProfileInfoRow(
     onClick: (() -> Unit)? = null
 ) {
     val rowModifier = if (onClick != null) {
-        modifier.fillMaxWidth().hexPressEffect(onClick = onClick)
+        modifier.fillMaxWidth().hexPressEffect(onClick = onClick).padding(vertical = 8.dp)
     } else {
-        modifier.fillMaxWidth()
+        modifier.fillMaxWidth().padding(vertical = 8.dp)
     }
 
     Row(
@@ -2894,7 +3036,7 @@ fun ProfileInfoRow(
                 if (badge != null) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = HexShardTealContainer
                     ) {
                         Text(
@@ -3076,7 +3218,7 @@ private fun ThemeSwatch(
                     .padding(end = 8.dp)
                     .width(26.dp)
                     .height(10.dp)
-                    .background(palette.accent, RoundedCornerShape(6.dp))
+                    .background(palette.bubbleMe, RoundedCornerShape(6.dp))
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -3104,6 +3246,7 @@ private fun SettingsToggleItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

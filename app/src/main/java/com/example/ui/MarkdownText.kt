@@ -125,7 +125,7 @@ fun MarkdownText(
                     )
                 }
                 is MarkdownBlock.CodeBlock -> {
-                    val codeBg = if (isDark) HexDarkSurface else HexLightSurfaceInput
+                    val codeBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
                     val codeTxtColor = if (isDark) HexTextPrimary else HexLightTextPrimary
 
                     Box(
@@ -228,7 +228,7 @@ fun MarkdownText(
                             }
                             ClickableText(
                                 text = quoteAnnotated,
-                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = OnestFamily),
+                                style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = HexFontFamily),
                                 onClick = { offset -> openUrlAt(uriHandler, quoteAnnotated, offset) }
                             )
                         }
@@ -255,7 +255,7 @@ fun MarkdownText(
                         ClickableText(
                             text = itemAnnotated,
                             modifier = Modifier.weight(1f, fill = false),
-                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = OnestFamily),
+                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = HexFontFamily),
                             onClick = { offset -> openUrlAt(uriHandler, itemAnnotated, offset) }
                         )
                     }
@@ -266,7 +266,7 @@ fun MarkdownText(
                     }
                     ClickableText(
                         text = paragraphAnnotated,
-                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = OnestFamily),
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = HexFontFamily),
                         onClick = { offset -> openUrlAt(uriHandler, paragraphAnnotated, offset) }
                     )
                 }
@@ -441,9 +441,9 @@ fun parseInlineMarkdown(
     codeInlineBg: Color = Color.Unspecified,
     codeInlineColor: Color = Color.Unspecified
 ): AnnotatedString {
-    val resolvedLinkColor = if (linkColor != Color.Unspecified) linkColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
-    val resolvedCodeBg = if (codeInlineBg != Color.Unspecified) codeInlineBg else if (isDark) Color(0xFF222A36) else Color(0xFFEDF0F5)
-    val resolvedCodeColor = if (codeInlineColor != Color.Unspecified) codeInlineColor else if (isDark) Color(0xFF7BA6F5) else Color(0xFF3F6FD1)
+    val resolvedLinkColor = if (linkColor != Color.Unspecified) linkColor else if (isDark) Color(0xFF9CBBF8) else Color(0xFF2F63C7)
+    val resolvedCodeBg = if (codeInlineBg != Color.Unspecified) codeInlineBg else if (isDark) Color(0xFF282826) else Color(0xFFEFEDE9)
+    val resolvedCodeColor = if (codeInlineColor != Color.Unspecified) codeInlineColor else if (isDark) Color(0xFF9CBBF8) else Color(0xFF2F63C7)
 
     // Models sometimes emit stray/truncated HTML (<bf4>, <b>, <br>). Compose renders
     // no HTML, so raw tags would just pollute the bubble — drop them before parsing.

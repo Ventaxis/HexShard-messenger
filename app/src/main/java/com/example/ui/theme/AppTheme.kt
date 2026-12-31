@@ -4,8 +4,13 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Four app themes, one per launcher crystal: Blue, Graphite, Purple, Red.
- * Each theme has a dark and a light variant; surfaces stay on the same quiet
- * graphite ramp, and only the accent (plus "my" bubble tint) changes colour.
+ * Each theme has a dark and a light variant.
+ *
+ * Direction — warm graphite: every surface sits on one neutral, faintly warm
+ * graphite ramp (no blue cast), text is soft off-white / ink, and only the
+ * theme's crystal accent (plus the "my" bubble tint) carries colour. All text
+ * pairs are verified against WCAG AA (>= 4.5:1); `onAccent` and `onBubbleMe`
+ * are picked per theme so text on colour never drops below AA.
  */
 enum class AppTheme(val id: String, val enLabel: String, val ruLabel: String) {
     BLUE("blue", "Blue", "Синяя"),
@@ -48,6 +53,7 @@ data class HexPalette(
     val textTertiary: Color,
     val bubbleMe: Color,
     val bubbleMeBorder: Color,
+    val onBubbleMe: Color,
     val bubbleOther: Color,
     val bubbleOtherBorder: Color,
     val online: Color,
@@ -70,7 +76,7 @@ private fun darkPalette(
     onAccentContainer: Color,
     bubbleMe: Color,
     bubbleMeBorder: Color,
-    onAccent: Color = Color.White
+    onAccent: Color
 ) = HexPalette(
     accent = accent,
     accentLight = accentLight,
@@ -79,30 +85,31 @@ private fun darkPalette(
     accentGlow = accent.copy(alpha = 0.12f),
     accentContainer = accentContainer,
     onAccentContainer = onAccentContainer,
-    background = Color(0xFF0E1116),
-    surface = Color(0xFF141922),
-    surfaceElevated = Color(0xFF1A202A),
-    surfaceHover = Color(0xFF222A36),
-    surfaceInput = Color(0xFF151B24),
-    surfaceHighest = Color(0xFF232B38),
-    border = Color(0xFF232B37),
-    borderSubtle = Color(0xFF1A212B),
+    background = Color(0xFF101010),
+    surface = Color(0xFF171716),
+    surfaceElevated = Color(0xFF1E1E1C),
+    surfaceHover = Color(0xFF282826),
+    surfaceInput = Color(0xFF1A1A19),
+    surfaceHighest = Color(0xFF2F2F2C),
+    border = Color(0xFF2D2C29),
+    borderSubtle = Color(0xFF22221F),
     borderGlow = accent.copy(alpha = 0.20f),
-    textPrimary = Color(0xFFEDF1F7),
-    textSecondary = Color(0xFF97A3B4),
-    textTertiary = Color(0xFF6B7787),
+    textPrimary = Color(0xFFEEEDE9),
+    textSecondary = Color(0xFFA9A7A1),
+    textTertiary = Color(0xFF8D8B84),
     bubbleMe = bubbleMe,
     bubbleMeBorder = bubbleMeBorder,
-    bubbleOther = Color(0xFF1A2029),
-    bubbleOtherBorder = Color(0xFF242C38),
-    online = Color(0xFF4FD08A),
-    danger = Color(0xFFE8736E),
-    warning = Color(0xFFE0A75E),
-    aiPurple = Color(0xFF8C7BE0),
-    aiCyan = Color(0xFF5FB6D9),
+    onBubbleMe = Color(0xFFEEEDE9),
+    bubbleOther = Color(0xFF1E1E1C),
+    bubbleOtherBorder = Color(0xFF2A2926),
+    online = Color(0xFF57C98A),
+    danger = Color(0xFFEE7A76),
+    warning = Color(0xFFE3B063),
+    aiPurple = Color(0xFF9B87E8),
+    aiCyan = Color(0xFF69B9DA),
     onAccent = onAccent,
-    unreadBadge = Color(0xFF4FD08A),
-    onUnreadBadge = Color(0xFF0B1F14),
+    unreadBadge = accent,
+    onUnreadBadge = onAccent,
     isDark = true
 )
 
@@ -123,74 +130,78 @@ private fun lightPalette(
     accentGlow = accent.copy(alpha = 0.10f),
     accentContainer = accentContainer,
     onAccentContainer = onAccentContainer,
-    background = Color(0xFFF6F7FA),
+    background = Color(0xFFF6F5F3),
     surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFF9FAFC),
-    surfaceHover = Color(0xFFEDF0F5),
-    surfaceInput = Color(0xFFF1F3F7),
-    surfaceHighest = Color(0xFFE4E8EF),
-    border = Color(0xFFE2E6ED),
-    borderSubtle = Color(0xFFEEF1F5),
+    surfaceElevated = Color(0xFFF9F8F5),
+    surfaceHover = Color(0xFFEFEDE9),
+    surfaceInput = Color(0xFFF0EEEB),
+    surfaceHighest = Color(0xFFE4E2DC),
+    border = Color(0xFFDCDAD4),
+    borderSubtle = Color(0xFFEBE9E4),
     borderGlow = accent.copy(alpha = 0.22f),
-    textPrimary = Color(0xFF151A22),
-    textSecondary = Color(0xFF68738A),
-    textTertiary = Color(0xFF8A94A5),
+    textPrimary = Color(0xFF1A1A18),
+    textSecondary = Color(0xFF5F5E5A),
+    textTertiary = Color(0xFF736F69),
     bubbleMe = bubbleMe,
     bubbleMeBorder = bubbleMeBorder,
-    bubbleOther = Color(0xFFEFF2F7),
-    bubbleOtherBorder = Color(0xFFE2E6ED),
-    online = Color(0xFF2FA96B),
-    danger = Color(0xFFD9534F),
-    warning = Color(0xFFB87514),
-    aiPurple = Color(0xFF6C58D8),
+    onBubbleMe = Color.White,
+    bubbleOther = Color(0xFFECEAE6),
+    bubbleOtherBorder = Color(0xFFDDDAD3),
+    online = Color(0xFF17834B),
+    danger = Color(0xFFC54842),
+    warning = Color(0xFF9A640E),
+    aiPurple = Color(0xFF6B55D6),
     aiCyan = Color(0xFF2E8FB3),
     onAccent = Color.White,
-    unreadBadge = Color(0xFF4FD08A),
-    onUnreadBadge = Color(0xFF0B1F14),
+    unreadBadge = accent,
+    onUnreadBadge = Color.White,
     isDark = false
 )
 
 private val BlueDark = darkPalette(
-    accent = Color(0xFF5B8DEF), accentLight = Color(0xFF7BA6F5), accentHover = Color(0xFF6E9BF3),
-    accentDim = Color(0xFF23324C), accentContainer = Color(0xFF1B2940), onAccentContainer = Color(0xFFB9CFFA),
-    bubbleMe = Color(0xFF2F4A78), bubbleMeBorder = Color(0xFF3A5A8F),
-    onAccent = Color(0xFF0B1220)
+    accent = Color(0xFF6F9DF2), accentLight = Color(0xFF9CBBF8), accentHover = Color(0xFF82ABF5),
+    accentDim = Color(0xFF223250), accentContainer = Color(0xFF1B2A45), onAccentContainer = Color(0xFFC6D8FA),
+    bubbleMe = Color(0xFF2A4268), bubbleMeBorder = Color(0xFF35507C),
+    onAccent = Color(0xFF0B1324)
 )
 private val BlueLight = lightPalette(
-    accent = Color(0xFF3F6FD1), accentLight = Color(0xFF3F6FD1), accentHover = Color(0xFF4E80E0),
-    accentDim = Color(0xFFDCE7FC), accentContainer = Color(0xFFDCE7FC), onAccentContainer = Color(0xFF1B2940),
-    bubbleMe = Color(0xFF3F6FD1), bubbleMeBorder = Color(0xFF3562BC)
+    accent = Color(0xFF2F63C7), accentLight = Color(0xFF3D72D9), accentHover = Color(0xFF3A6ED4),
+    accentDim = Color(0xFFDDE7FA), accentContainer = Color(0xFFDDE7FA), onAccentContainer = Color(0xFF152A52),
+    bubbleMe = Color(0xFF2F63C7), bubbleMeBorder = Color(0xFF2A58B3)
 )
 
 private val GraphiteDark = darkPalette(
-    accent = Color(0xFF6A7687), accentLight = Color(0xFF9AA7B8), accentHover = Color(0xFF788696),
-    accentDim = Color(0xFF2A323E), accentContainer = Color(0xFF1E2630), onAccentContainer = Color(0xFFC4D0DE),
-    bubbleMe = Color(0xFF364150), bubbleMeBorder = Color(0xFF465366)
+    accent = Color(0xFFA3A7AE), accentLight = Color(0xFFC2C5CA), accentHover = Color(0xFFB4B7BD),
+    accentDim = Color(0xFF2C2E33), accentContainer = Color(0xFF26282C), onAccentContainer = Color(0xFFD6D8DB),
+    bubbleMe = Color(0xFF34373D), bubbleMeBorder = Color(0xFF42464D),
+    onAccent = Color(0xFF15161A)
 )
 private val GraphiteLight = lightPalette(
-    accent = Color(0xFF586374), accentLight = Color(0xFF6A7687), accentHover = Color(0xFF647083),
-    accentDim = Color(0xFFE3E8EE), accentContainer = Color(0xFFE3E8EE), onAccentContainer = Color(0xFF1F2733),
-    bubbleMe = Color(0xFF586374), bubbleMeBorder = Color(0xFF4B5565)
+    accent = Color(0xFF555A62), accentLight = Color(0xFF6B7079), accentHover = Color(0xFF61666F),
+    accentDim = Color(0xFFE4E5E8), accentContainer = Color(0xFFE4E5E8), onAccentContainer = Color(0xFF1B1D21),
+    bubbleMe = Color(0xFF555A62), bubbleMeBorder = Color(0xFF4B5057)
 )
 
 private val PurpleDark = darkPalette(
-    accent = Color(0xFF7763DC), accentLight = Color(0xFFA79BF3), accentHover = Color(0xFF8674E6),
-    accentDim = Color(0xFF2B2547), accentContainer = Color(0xFF251F3F), onAccentContainer = Color(0xFFD6CEFC),
-    bubbleMe = Color(0xFF463D75), bubbleMeBorder = Color(0xFF5A4F90)
+    accent = Color(0xFF8B79E6), accentLight = Color(0xFFB4A7F7), accentHover = Color(0xFF9D8DF4),
+    accentDim = Color(0xFF2A2347), accentContainer = Color(0xFF231D3D), onAccentContainer = Color(0xFFD9D2FA),
+    bubbleMe = Color(0xFF3D3460), bubbleMeBorder = Color(0xFF4E4380),
+    onAccent = Color(0xFF150F2B)
 )
 private val PurpleLight = lightPalette(
-    accent = Color(0xFF6650D2), accentLight = Color(0xFF7763DC), accentHover = Color(0xFF715CE0),
-    accentDim = Color(0xFFEAE5FC), accentContainer = Color(0xFFEAE5FC), onAccentContainer = Color(0xFF2A2150),
-    bubbleMe = Color(0xFF6650D2), bubbleMeBorder = Color(0xFF5A46C0)
+    accent = Color(0xFF6850CF), accentLight = Color(0xFF7763DC), accentHover = Color(0xFF715CE0),
+    accentDim = Color(0xFFE9E4FA), accentContainer = Color(0xFFE9E4FA), onAccentContainer = Color(0xFF251C4E),
+    bubbleMe = Color(0xFF6850CF), bubbleMeBorder = Color(0xFF5D47BC)
 )
 
 private val RedDark = darkPalette(
-    accent = Color(0xFFBF4D4D), accentLight = Color(0xFFE28B8B), accentHover = Color(0xFFCF5E5E),
-    accentDim = Color(0xFF3B2327), accentContainer = Color(0xFF322025), onAccentContainer = Color(0xFFF2C4C4),
-    bubbleMe = Color(0xFF6B3438), bubbleMeBorder = Color(0xFF7F4347)
+    accent = Color(0xFFE07874), accentLight = Color(0xFFEEA09D), accentHover = Color(0xFFE68A86),
+    accentDim = Color(0xFF3C2523), accentContainer = Color(0xFF33201F), onAccentContainer = Color(0xFFF3C8C6),
+    bubbleMe = Color(0xFF5B3130), bubbleMeBorder = Color(0xFF6E3E3D),
+    onAccent = Color(0xFF2A0E0D)
 )
 private val RedLight = lightPalette(
-    accent = Color(0xFFB84343), accentLight = Color(0xFFBF4D4D), accentHover = Color(0xFFC95656),
-    accentDim = Color(0xFFF8E4E4), accentContainer = Color(0xFFF8E4E4), onAccentContainer = Color(0xFF4A1E1E),
-    bubbleMe = Color(0xFFB84343), bubbleMeBorder = Color(0xFFA03A3A)
+    accent = Color(0xFFB8433E), accentLight = Color(0xFFBF4D4D), accentHover = Color(0xFFC95656),
+    accentDim = Color(0xFFF7E3E1), accentContainer = Color(0xFFF7E3E1), onAccentContainer = Color(0xFF451715),
+    bubbleMe = Color(0xFFB8433E), bubbleMeBorder = Color(0xFFAD413C)
 )

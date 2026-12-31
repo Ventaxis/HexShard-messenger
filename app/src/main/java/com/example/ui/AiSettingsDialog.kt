@@ -43,6 +43,7 @@ import com.example.network.AiCapabilities
 import com.example.network.AiModelOption
 import com.example.ui.theme.HexDanger
 import com.example.ui.theme.HexDarkSurfaceElevated
+import com.example.ui.theme.HexOnAccent
 import com.example.ui.theme.HexShardTeal
 import com.example.ui.theme.HexShardTealLight
 import com.example.ui.theme.HexTextPrimary
@@ -378,7 +379,7 @@ fun AiSettingsDialog(
                             color = HexTextSecondary
                         )
                     },
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = com.example.ui.theme.OnestFamily),
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = com.example.ui.theme.HexFontFamily),
                     supportingText = {
                         Text(
                             "${draft.extraPrompt.length}/$MAX_EXTRA_PROMPT",
@@ -441,7 +442,7 @@ fun AiSettingsDialog(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = HexShardTeal,
-                            contentColor = HexTextPrimary
+                            contentColor = HexOnAccent
                         )
                     ) {
                         Text(t("Сохранить", "Save"), fontSize = 13.sp, fontWeight = FontWeight.Medium)

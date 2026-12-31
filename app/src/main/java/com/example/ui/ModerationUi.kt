@@ -47,6 +47,7 @@ import com.example.data.database.getConversationType
 import com.example.data.database.isAiAssistant
 import com.example.data.database.isSavedMessages
 import com.example.ui.theme.HexDanger
+import com.example.ui.theme.HexDarkSurfaceInput
 import java.util.Locale
 
 internal val ModerationPeerUuidRegex =
@@ -225,8 +226,8 @@ internal fun ModerationReportDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = txtMain,
                         unfocusedTextColor = txtMain,
-                        focusedContainerColor = cardBg,
-                        unfocusedContainerColor = cardBg,
+                        focusedContainerColor = HexDarkSurfaceInput,
+                        unfocusedContainerColor = HexDarkSurfaceInput,
                         focusedBorderColor = SpotifyGreen,
                         unfocusedBorderColor = borderColor,
                         focusedLabelColor = SpotifyGreen,
@@ -337,7 +338,7 @@ internal fun ModerationBlockedBanner(
                 }
                 Text(
                     text = strings.unblockAction,
-                    color = if (busy) contentColor.copy(alpha = 0.6f) else SpotifyGreen,
+                    color = if (busy) contentColor.copy(alpha = 0.6f) else contentColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )

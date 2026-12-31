@@ -278,7 +278,7 @@ fun BirthDateWheelPickerDialog(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = HexShardTeal,
-                            contentColor = Color.White
+                            contentColor = HexOnAccent
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {

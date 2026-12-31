@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.theme.HexMotion
 
 @Composable
 fun AppNavigator(viewModel: ChatViewModel) {
@@ -46,15 +47,37 @@ fun AppNavigator(viewModel: ChatViewModel) {
     NavHost(
         navController = navController,
         startDestination = initialDestination,
-        enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)) },
-        exitTransition = { slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300)) },
-        popEnterTransition = { slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)) },
-        popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300)) }
+        // Shared calm easing (HexMotion): enter decelerates from the edge, exit
+        // fades and slides slightly further to give depth without overshoot.
+        enterTransition = {
+            slideInHorizontally(
+                initialOffsetX = { it / 4 },
+                animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+            ) + fadeIn(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing))
+        },
+        exitTransition = {
+            slideOutHorizontally(
+                targetOffsetX = { -it / 8 },
+                animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing)
+            ) + fadeOut(animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing))
+        },
+        popEnterTransition = {
+            slideInHorizontally(
+                initialOffsetX = { -it / 8 },
+                animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing)
+            ) + fadeIn(animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing))
+        },
+        popExitTransition = {
+            slideOutHorizontally(
+                targetOffsetX = { it / 4 },
+                animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+            ) + fadeOut(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing))
+        }
     ) {
         composable(
             "auth",
-            enterTransition = { fadeIn(animationSpec = tween(500)) },
-            exitTransition = { fadeOut(animationSpec = tween(500)) }
+            enterTransition = { fadeIn(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)) },
+            exitTransition = { fadeOut(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)) }
         ) {
             AuthScreen(
                 onAuthComplete = {
@@ -81,10 +104,30 @@ fun AppNavigator(viewModel: ChatViewModel) {
         }
         composable(
             "settings",
-            enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) },
-            exitTransition = { slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) },
-            popEnterTransition = { slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(400)) + fadeIn(animationSpec = tween(400)) },
-            popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(400)) + fadeOut(animationSpec = tween(400)) }
+            enterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { it / 4 },
+                    animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+                ) + fadeIn(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing))
+            },
+            exitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { -it / 8 },
+                    animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                ) + fadeOut(animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing))
+            },
+            popEnterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { -it / 8 },
+                    animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing)
+                ) + fadeIn(animationSpec = tween(HexMotion.ENTER_MS, easing = HexMotion.Easing))
+            },
+            popExitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { it / 4 },
+                    animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing)
+                ) + fadeOut(animationSpec = tween(HexMotion.SCREEN_MS, easing = HexMotion.Easing))
+            }
         ) {
             SettingsScreen(
                 onBack = { navController.popBackStack() },

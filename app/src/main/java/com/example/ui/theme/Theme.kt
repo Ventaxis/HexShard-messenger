@@ -7,6 +7,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 
 private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
@@ -20,7 +23,7 @@ private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
         secondaryContainer = accentDim,
         onSecondaryContainer = onAccentContainer,
         tertiary = aiCyan,
-        onTertiary = Color.White,
+        onTertiary = Color(0xFF08161D),
         background = background,
         onBackground = textPrimary,
         surface = surface,
@@ -35,7 +38,9 @@ private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
         outline = border,
         outlineVariant = borderSubtle,
         error = danger,
-        onError = Color.White
+        onError = Color(0xFF2A0B0A),
+        errorContainer = Color(0xFF3A1B1A),
+        onErrorContainer = Color(0xFFF7C9C6)
     )
 } else {
     lightColorScheme(
@@ -48,7 +53,7 @@ private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
         secondaryContainer = accentDim,
         onSecondaryContainer = onAccentContainer,
         tertiary = aiCyan,
-        onTertiary = Color.White,
+        onTertiary = Color(0xFF08202A),
         background = background,
         onBackground = textPrimary,
         surface = surface,
@@ -63,7 +68,9 @@ private fun HexPalette.toColorScheme(): ColorScheme = if (isDark) {
         outline = border,
         outlineVariant = borderSubtle,
         error = danger,
-        onError = Color.White
+        onError = Color.White,
+        errorContainer = Color(0xFFFBE5E4),
+        onErrorContainer = Color(0xFF5A1512)
     )
 }
 
@@ -72,16 +79,23 @@ fun MyApplicationTheme(
     palette: HexPalette = LocalHexPalette.current,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalHexPalette provides palette) {
+    val fontState by FontManager.state.collectAsState()
+    val fontFamily = FontManager.familyFor(fontState.font, fontState.customPath)
+    val typography = remember(fontFamily) { hexTypography(fontFamily) }
+    CompositionLocalProvider(
+        LocalHexPalette provides palette,
+        LocalHexFontFamily provides fontFamily
+    ) {
         MaterialTheme(
             colorScheme = palette.toColorScheme(),
-            typography = Typography
+            typography = typography
         ) {
             // Material3's Text() falls back to LocalTextStyle, not to MaterialTheme.typography.
-            // Providing the Onest body style here is what actually switches the whole UI's
-            // typeface away from the platform Roboto.
+            // Providing the live body style here is what actually switches the whole UI's
+            // typeface to the selected font (Telegram/Roboto by default, Onest, Serif, Mono
+            // or a user-supplied .ttf/.otf).
             CompositionLocalProvider(
-                LocalTextStyle provides Typography.bodyMedium
+                LocalTextStyle provides typography.bodyMedium
             ) {
                 content()
             }
